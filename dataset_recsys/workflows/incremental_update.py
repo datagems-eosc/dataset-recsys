@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 from datetime import datetime, timezone
 from dataset_recsys.utils.scayle import DEFAULT_LLM as DEFAULT_ENRICHMENT_LLM, enrich_batch
@@ -5,7 +6,7 @@ import os
 import requests
 from dotenv import load_dotenv
 
-load_dotenv()
+# load_dotenv()
 
 def get_access_token() -> str:
     """
@@ -66,6 +67,7 @@ async def process_incremental_update(
         dataset_id=dataset_profile.id,
         embedding=vector,
         embedding_input=text_input,
+        dataset_profile=asdict(enriched_profile),
         metadata={
             "llm": enrichment_llm,
             "prompt": prompt_version,

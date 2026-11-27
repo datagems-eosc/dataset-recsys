@@ -155,7 +155,8 @@ class QdrantStorageClient:
         embeddings: Any,
         embedding_inputs: List[str],
         embedding_model: str,
-        table: Optional[str] = None,  # pgvector parity
+        dataset_profiles: Optional[List[Dict[str, Any]]] = None,
+        table: Optional[str] = None,
         collection_name: Optional[str] = None,
         run_id: Optional[str] = None,
         replace: bool = False,
@@ -179,8 +180,23 @@ class QdrantStorageClient:
         vector_size = len(embeddings[0])
         self.ensure_collection(target_collection, vector_size=vector_size)
 
+        if not (
+            len(dataset_ids) == len(embeddings) == len(embedding_inputs)
+        ):
+            raise ValueError(
+                "dataset_ids, embeddings, and embedding_inputs must have equal lengths."
+            )
+
+        if dataset_profiles is not None and len(dataset_profiles) != len(dataset_ids):
+            raise ValueError(
+                "dataset_profiles must have the same length as dataset_ids."
+            )
+
         points = []
-        for entity_id, embedding, text in zip(dataset_ids, embeddings, embedding_inputs):
+
+        for idx, (entity_id, embedding, text) in enumerate(
+            zip(dataset_ids, embeddings, embedding_inputs)
+        ):
             point_id = self._generate_point_id(entity_id)
             vector = embedding.tolist() if hasattr(embedding, "tolist") else list(embedding)
 
@@ -193,6 +209,13 @@ class QdrantStorageClient:
                 "prompt_version": kwargs.get("prompt_version", "none"),
                 "run_id": run_id,
             }
+
+            # Attach Dataset Profile attributes.
+            if dataset_profiles is not None:
+                profile = dict(dataset_profiles[idx])
+                profile.pop("id", None)
+
+                payload["dataset_profile"] = profile
 
             points.append(
                 models.PointStruct(
@@ -255,6 +278,7 @@ class QdrantStorageClient:
         embedding: List[float], 
         embedding_input: str,
         metadata: dict,
+        dataset_profile: Optional[Dict[str, Any]] = None,
         collection_name: str = COLLECTION_DATASET,
     ) -> None:
         """Upsert a single vector and metadata (pgvector parity)."""
@@ -270,6 +294,10 @@ class QdrantStorageClient:
             "prompt_version": metadata.get("prompt"),
             "run_id": metadata.get("run_id"),
         }
+        if dataset_profile is not None:
+            profile = dict(dataset_profile)
+            profile.pop("id", None)
+            payload["dataset_profile"] = profile
         self.client.upsert(
             collection_name=collection_name,
             points=[models.PointStruct(id=point_id, vector=embedding, payload=payload)]

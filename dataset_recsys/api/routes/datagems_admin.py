@@ -140,6 +140,142 @@ async def add_dataset(
         )
 
 @router.post(
+    "/dataset/update_metadata",
+    summary="Update dataset metadata",
+    description="""
+Refreshes a dataset's metadata in the DataGEMS recommender.
+
+The service retrieves the latest dataset metadata from MoMa,
+removes the existing dataset entry and its recommendation references,
+and re-adds it using the updated metadata.
+    """,
+    responses={
+        200: {
+            "description": "Dataset metadata updated successfully",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "status": "success",
+                        "message": "Dataset ds_123 metadata successfully updated."
+                    }
+                }
+            },
+        },
+        404: {
+            "description": "Dataset not found in the recommendation engine",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "detail": "Dataset ds_123 not found in the system."
+                    }
+                }
+            },
+        },
+        500: {"description": "Internal Server Error"},
+    },
+)
+async def update_dataset_metadata(
+    entity_id: str = Query(
+        ...,
+        description="The unique identifier of the dataset to update."
+    ),
+    claims: dict = Depends(
+        security.require_role(["dg_admin", "dg_dataset-curator", "dg_system"])
+    ),
+    token: str = Depends(security.oauth2_scheme),
+):
+    user_subject = claims.get("sub")
+    log = logger.bind(item_id=entity_id, UserId=user_subject)
+
+    accounting_logger.info(
+        "Dataset Metadata Update Request Received",
+        UserId=user_subject,
+        Action="update_dataset_metadata",
+        Resource="dataset2dataset_recommender",
+        Domain="datagems",
+        DatasetId=entity_id,
+        Timestamp=datetime.now(timezone.utc).isoformat(),
+    )
+
+    entity_id = entity_id.strip()
+    if not entity_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Entity ID is required."
+        )
+
+    try:
+        # 1. Verify that the dataset is already registered.
+        existence = qdrant_client.check_existence_batch(
+            DEFAULT_APPLICATION,
+            [entity_id],
+        )
+
+        if not existence.get(entity_id, False):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Dataset {entity_id} not found in the system."
+            )
+
+        # 2. Retrieve the latest metadata from MoMa before removing
+        # the existing entry.
+        moma = MomaDataset(user_token=token)
+        moma.get_from_external(entity_id)
+        profile = moma.to_dataset_profile()
+
+        # 3. Remove the existing dataset and its recommendation references.
+        from dataset_recsys.workflows.dataset_removal import dataset_removal
+
+        was_removed = await dataset_removal(
+            entity_id=entity_id,
+            application=DEFAULT_APPLICATION,
+            qdrant_client=qdrant_client,
+        )
+
+        if not was_removed:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Dataset {entity_id} not found in the system."
+            )
+
+        # 4. Re-add the dataset using its updated metadata.
+        was_added = await process_incremental_update(
+            profile,
+            application=DEFAULT_APPLICATION,
+            qdrant_client=qdrant_client,
+        )
+
+        if not was_added:
+            raise RuntimeError(
+                f"Dataset {entity_id} could not be re-added after metadata update."
+            )
+
+        accounting_logger.info(
+            "Dataset Metadata Update Processed",
+            UserId=user_subject,
+            Action="update_dataset_metadata",
+            DatasetId=entity_id,
+            Timestamp=datetime.now(timezone.utc).isoformat(),
+        )
+
+        return {
+            "status": "success",
+            "message": f"Dataset {entity_id} metadata successfully updated.",
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.error(
+            f"Error updating metadata for dataset {entity_id}: {e}",
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while updating dataset metadata."
+        )
+
+@router.post(
     "/dataset/remove",
     summary="Remove a dataset",
     description="""

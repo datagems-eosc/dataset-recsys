@@ -1,5 +1,5 @@
 site_name: Dataset Recommendation Service
-# site_url: 
+site_url: https://datagems-eosc.github.io/dataset-recsys/
 repo_url: https://github.com/datagems-eosc/dataset-recsys
 
 nav:

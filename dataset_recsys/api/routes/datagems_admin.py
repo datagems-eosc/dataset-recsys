@@ -1,3 +1,4 @@
+import time
 from datetime import datetime, timezone
 from typing import List
 
@@ -372,6 +373,8 @@ async def remove_dataset(
 Checks whether one or more datasets are currently registered in the DataGEMS recommendation index.
 
 The endpoint receives a list of dataset IDs and returns a mapping from each ID to a boolean value indicating whether it exists in the recommender.
+
+Any user with the `dg_user` role may call it. Admin, curator and system callers see every dataset. For other users, a dataset is reported as existing only if they hold a `dg_ds-browse` grant on it; IDs without that grant are reported as `false`, so the response never reveals datasets the caller cannot browse.
     """,
     responses={
         200: {
@@ -406,9 +409,12 @@ async def check_existence(
         description="A list of dataset IDs to verify.",
         example=["ds_123", "ds_456"]
     ),
-    claims: dict = Depends(security.require_role(["dg_admin", "dg_dataset-curator", "dg_system"])),
+    claims: dict = Depends(security.require_role(["dg_user"])),
+    token: str = Depends(security.oauth2_scheme)
 ):
+    start_time = time.time()
     user_subject = claims.get("sub")
+    log = logger.bind(UserId=user_subject)
     accounting_logger.info(
         "Existence Check Request Received",
         UserId=user_subject,
@@ -425,7 +431,40 @@ async def check_existence(
             detail="List of entity_ids cannot be empty."
         )
 
-    # Perform batch check using QdrantStorageClient
-    existence_map = qdrant_client.check_existence_batch(DEFAULT_APPLICATION, entity_ids)
+    try:
+        authorized_entities = await security.get_authorized_entity_ids(claims, token)
 
-    return existence_map
+        # None => privileged role, bypasses per-dataset checks
+        if authorized_entities is None:
+            log.info(f"User {user_subject} authorized via privileged role; skipping entity-grant check")
+            allowed_ids = entity_ids
+        else:
+            allowed_ids = [
+                e for e in entity_ids
+                if authorized_entities.get(e) == "dg_ds-browse"
+            ]
+            denied_count = len(entity_ids) - len(allowed_ids)
+            if denied_count > 0:
+                log.info(
+                    "Filter applied: unauthorized entity_ids will be reported as non-existent",
+                    unauthorized_count=denied_count,
+                    authorized_count=len(allowed_ids),
+                )
+
+        # Only query Qdrant for IDs the user is allowed to see
+        existence_map = (
+            qdrant_client.check_existence_batch(DEFAULT_APPLICATION, allowed_ids)
+            if allowed_ids else {}
+        )
+
+        # Unauthorized IDs are reported as False so existence isn't leaked
+        result = {e: bool(existence_map.get(e, False)) for e in entity_ids}
+
+        log.info(f"Existence check for {len(entity_ids)} ids done in {time.time() - start_time:.3f}s")
+        return result
+
+    except (HTTPException, ServiceError):
+        raise
+    except Exception as e:
+        log.error("Unexpected error", error=str(e), exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal Server Error")

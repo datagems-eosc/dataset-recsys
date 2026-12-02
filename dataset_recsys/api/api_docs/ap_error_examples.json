@@ -3,25 +3,33 @@
         "summary": "Malformed AP - Missing Input Edge",
         "description": "Raised when the operator has no outgoing 'input' edge pointing to the seed dataset ID.",
         "value": {
-        "code": 422,
-        "error": "Malformed AP Graph: No input dataset linked to the Recommender Operator. Expected edge direction: Operator --input--> seed dataset."
+            "source": "dataset-recsys",
+            "code": "INVALID_REQUEST",
+            "visibility": "user",
+            "message": "Malformed AP Graph: No input dataset linked to the Recommender Operator. Expected edge direction: Operator --input--> seed dataset.",
+            "correlationId": "3f2b6c1e-8a4d-4c2b-9f1e-2d7a5b9c0e11"
         }
     },
     "422_ap_missing_operator": {
         "summary": "Malformed AP - Missing Operator",
         "description": "Raised when the DatasetRecommender_Operator node is completely missing from the graph.",
         "value": {
-        "code": 422,
-        "error": "Malformed AP Graph: Operator 'DatasetRecommender_Operator' not found."
+            "source": "dataset-recsys",
+            "code": "INVALID_REQUEST",
+            "visibility": "user",
+            "message": "Malformed AP Graph: Operator 'DatasetRecommender_Operator' not found.",
+            "correlationId": "3f2b6c1e-8a4d-4c2b-9f1e-2d7a5b9c0e11"
         }
     },
     "403": {
         "summary": "Authorization Failure",
-        "description": "The user is authenticated but does not have permission to view this entity.",
+        "description": "The caller lacks the required role or the dg_ds-browse grant on the dataset.",
         "value": {
-            "code": 403,
-            "error": "Forbidden",
-            "message": "Insufficient permissions for the requested entity_id."
+            "source": "dataset-recsys",
+            "code": "FORBIDDEN",
+            "visibility": "user",
+            "message": "Insufficient permissions for the requested entity_id.",
+            "correlationId": "3f2b6c1e-8a4d-4c2b-9f1e-2d7a5b9c0e11"
         }
     }
 }

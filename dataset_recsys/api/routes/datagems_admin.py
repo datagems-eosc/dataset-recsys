@@ -70,7 +70,15 @@ The service retrieves the dataset metadata, builds its embedding, stores it in t
             "description": "Not Found - Dataset not found in external source",
             "content": {
                 "application/json": {
-                    "example": {"detail": "Dataset not found in external repository."}
+                    "examples": {"Dataset Not Found": errors_data.get("404_not_found")}
+                }
+            },
+        },
+        424: {
+            "description": "Failed Dependency - MoMa or the SCAYLE model service failed",
+            "content": {
+                "application/json": {
+                    "examples": {"Called Service Failed": errors_data.get("424_upstream")}
                 }
             },
         },
@@ -166,9 +174,15 @@ and re-adds it using the updated metadata.
             "description": "Dataset not found in the recommendation engine",
             "content": {
                 "application/json": {
-                    "example": {
-                        "detail": "Dataset ds_123 not found in the system."
-                    }
+                    "examples": {"Dataset Not Found": errors_data.get("404_not_found")}
+                }
+            },
+        },
+        424: {
+            "description": "Failed Dependency - MoMa or the SCAYLE model service failed",
+            "content": {
+                "application/json": {
+                    "examples": {"Called Service Failed": errors_data.get("424_upstream")}
                 }
             },
         },
@@ -291,7 +305,7 @@ The service deletes the dataset embedding, removes its recommendation list, remo
             "description": "Not Found",
             "content": {
                 "application/json": {
-                    "example": {"detail": "Dataset not found in the recommendation engine."}
+                    "examples": {"Dataset Not Found": errors_data.get("404_not_found")}
                 }
             },
         },
@@ -370,19 +384,19 @@ The endpoint receives a list of dataset IDs and returns a mapping from each ID t
         },
         401: {
             "description": "Unauthorized - Invalid or missing token",
-            "content": {"application/json": {"example": {"detail": "Not authenticated"}}},
+            "content": {"application/json": {"examples": {"Invalid Token": errors_data.get("401")}}},
         },
         403: {
             "description": "Forbidden - Insufficient permissions",
-            "content": {"application/json": {"example": {"detail": "Access denied"}}},
+            "content": {"application/json": {"examples": {"Access Denied": errors_data.get("403")}}},
         },
         422: {
             "description": "Validation Error - Missing or empty list",
-            "content": {"application/json": {"example": {"detail": "List of entity_ids cannot be empty."}}},
+            "content": {"application/json": {"examples": {"Invalid Request": errors_data.get("422_invalid_request")}}},
         },
         500: {
             "description": "Internal Server Error",
-            "content": {"application/json": {"example": {"detail": "Internal system failure"}}},
+            "content": {"application/json": {"examples": {"System Failure": errors_data.get("500")}}},
         },
     },
 )

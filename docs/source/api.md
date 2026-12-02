@@ -134,6 +134,9 @@ Every `4XX` and `5XX` response uses the common DataGEMS error format:
 | `SCAYLE_AUTH_FAILED` | 424 | system | The service could not log in to the SCAYLE model service. | Operators: check the SCAYLE credentials and restart the pod. |
 | `SCAYLE_ERROR` | 424 | system | SCAYLE returned an error for a summary or OCR request. | Retry later. |
 | `SCAYLE_UNAVAILABLE` | 503 / 504 | system | SCAYLE could not be reached or timed out. | Retry later. |
+| `GATEWAY_ERROR` | 424 | system | The DataGEMS Gateway failed while checking the caller's dataset grants. `causes` holds its error. No access is granted. | Retry later. |
+| `GATEWAY_UNAVAILABLE` | 503 / 504 | system | The Gateway could not be reached or timed out during the grant check. | Retry later. |
+| `GATEWAY_INVALID_RESPONSE` | 502 | system | The Gateway answered the grant check with an unreadable response. | Report it with the `correlationId`. |
 | `AUTH_PROVIDER_ERROR` | 424 / 503 | system | The identity provider failed while validating the token. | Retry later. |
 | `SERVICE_UNAVAILABLE` | 503 | system | The service or its vector store is not ready (`/health`). | Retry later. |
 | `INTERNAL_ERROR` | 500 | system | An unexpected error occurred. | Retry; if it persists, report the `correlationId`. |

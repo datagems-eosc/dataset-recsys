@@ -239,3 +239,30 @@ def test_causes_put_the_initial_cause_last():
 
 def test_unreachable_timeout_is_504():
     assert UpstreamServiceError.unreachable("MoMa", "MOMA_UNAVAILABLE", timeout=True).status_code == 504
+
+
+def test_gateway_failure_reaches_the_caller_as_424(client, monkeypatch):
+    c, state = client
+    state["claims"] = USER
+
+    async def gateway_down(claims, token):
+        raise UpstreamServiceError.from_response(
+            "Gateway", "GATEWAY_ERROR", 500,
+            {"source": "gateway", "code": 7, "visibility": "system", "message": "Grant store down."},
+        )
+
+    monkeypatch.setattr(security, "get_authorized_entity_ids", gateway_down)
+    body = assert_error(
+        c.post("/dataset-recsys/recommend", params={"entity_id": "ds"}, headers=HEADERS), 424, "GATEWAY_ERROR", "system"
+    )
+    assert body["causes"][0]["source"] == "gateway"
+
+
+def test_swagger_error_examples_use_the_common_format():
+    import json
+    from pathlib import Path
+
+    for name in ("error_examples.json", "ap_error_examples.json"):
+        examples = json.loads(Path("dataset_recsys/api/api_docs", name).read_text())
+        for example in examples.values():
+            assert ERROR_KEYS <= example["value"].keys(), (name, example["summary"])

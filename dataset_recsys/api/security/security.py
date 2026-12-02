@@ -3,6 +3,7 @@ from typing import List, Optional, Set, Dict
 import httpx
 import structlog
 from dataset_recsys.api.security.config import settings
+from dataset_recsys.errors import UpstreamServiceError, response_body
 from dataset_recsys.api.logging.exceptions import (
     FailedDependencyException,
 )
@@ -284,15 +285,24 @@ async def get_authorized_entity_ids(
             return entity_ids
 
     except httpx.HTTPStatusError as e:
+        # Fail closed (no access is granted), and forward the Gateway's error
+        # so the caller learns which component failed (issue #22).
+        body = response_body(e.response)
         log.error(
             "Gateway returned an error when fetching entity permissions.",
             status_code=e.response.status_code,
-            response=e.response.text,
+            response=body,
         )
-        return {}
-    except Exception as e:
-        log.error(
-            "An unexpected error occurred while fetching entity permissions.",
-            error=str(e),
-        )
-        return {}
+        raise UpstreamServiceError.from_response(
+            "Gateway", "GATEWAY_ERROR", e.response.status_code, body,
+            message="The DataGEMS Gateway failed while checking dataset permissions.",
+        ) from e
+    except httpx.TimeoutException as e:
+        log.error("Gateway timed out when fetching entity permissions.", error=str(e))
+        raise UpstreamServiceError.unreachable("Gateway", "GATEWAY_UNAVAILABLE", timeout=True) from e
+    except httpx.RequestError as e:
+        log.error("Gateway not reachable when fetching entity permissions.", error=str(e))
+        raise UpstreamServiceError.unreachable("Gateway", "GATEWAY_UNAVAILABLE") from e
+    except (ValueError, TypeError, AttributeError) as e:
+        log.error("Gateway returned an unreadable permissions response.", error=str(e))
+        raise UpstreamServiceError.invalid_response("Gateway", "GATEWAY_INVALID_RESPONSE") from e

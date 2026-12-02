@@ -1,5 +1,5 @@
+import time
 from datetime import datetime, timezone
-from time import time
 from typing import List
 
 import structlog
@@ -367,6 +367,8 @@ async def remove_dataset(
 Checks whether one or more datasets are currently registered in the DataGEMS recommendation index.
 
 The endpoint receives a list of dataset IDs and returns a mapping from each ID to a boolean value indicating whether it exists in the recommender.
+
+Any user with the `dg_user` role may call it. Admin, curator and system callers see every dataset. For other users, a dataset is reported as existing only if they hold a `dg_ds-browse` grant on it; IDs without that grant are reported as `false`, so the response never reveals datasets the caller cannot browse.
     """,
     responses={
         200: {
@@ -416,6 +418,12 @@ async def check_existence(
         DatasetCount=len(entity_ids),
         Timestamp=datetime.now(timezone.utc).isoformat(),
     )
+
+    if not entity_ids:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="List of entity_ids cannot be empty."
+        )
 
     try:
         authorized_entities = await security.get_authorized_entity_ids(claims, token)

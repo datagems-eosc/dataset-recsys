@@ -3,6 +3,9 @@ site_url: https://datagems-eosc.github.io/dataset-recsys/
 repo_url: https://github.com/datagems-eosc/dataset-recsys
 
 nav:
+  - Overview: index.md
+  - Configuration & Deployment: configuration_deployment.md
+  - API: api.md
   - System:
     - Architecture: architecture.md
     - Workflows: workflows.md
@@ -10,7 +13,6 @@ nav:
     - MathE Document and Video Separation: mathe_content_separation.md
     - MathE Workflows: mathe_workflows.md
     - MathE RecSys Testing: mathe_recsys_testing.md
-  - API: index.md
   - License: license.md
   - DataGEMS Home: https://datagems-eosc.github.io/
 

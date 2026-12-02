@@ -110,7 +110,13 @@ async def process_incremental_update(
     return True
 
 if __name__ == "__main__":
-    # Example usage for testing
+    # Example usage for testing:
+    #   python -m dataset_recsys.workflows.incremental_update <dataset id>
+    import sys
+
+    if len(sys.argv) != 2:
+        sys.exit("Usage: python -m dataset_recsys.workflows.incremental_update <dataset id>")
+
     enrichment_llm = DEFAULT_ENRICHMENT_LLM
     prompt_version = "catalog_summary_v1"
     embedding_model = "allenai/specter2_base"
@@ -118,7 +124,7 @@ if __name__ == "__main__":
     
     from dataset_recsys.ingestion.moma_dataset import MomaDataset
     moma = MomaDataset(get_access_token())
-    moma.get_from_external("07382b91-5bc5-42f9-8391-33adc2460c19")
+    moma.get_from_external(sys.argv[1])
     profile = moma.to_dataset_profile()
 
     qdrant_client = QdrantStorageClient(host="localhost", port=6333)

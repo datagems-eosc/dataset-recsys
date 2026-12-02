@@ -152,8 +152,8 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 # curl -X GET "http://127.0.0.1:8000/dataset-recsys/health" -v
 
 #
-# Example datagems' dataset id for testing:
-# 07382b91-5bc5-42f9-8391-33adc2460c19
+# Set DATASET_ID to the ID of any dataset onboarded in your environment:
+# DATASET_ID=<dataset id>
 #
 # To obtain a Bearer token (valid for a few minutes), run:
 # TOKEN=$(curl --location "$DATAGEMS_AUTH_URL" \
@@ -165,7 +165,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 #   --data-urlencode "scope=$DATAGEMS_SCOPE" | jq -r '.access_token')
 #
 # Then call the API with:
-# curl -X POST "http://127.0.0.1:8000/dataset-recsys/recommend?entity_id=07382b91-5bc5-42f9-8391-33adc2460c19&n=5" \
+# curl -X POST "http://127.0.0.1:8000/dataset-recsys/recommend?entity_id=$DATASET_ID&n=5" \
 #      -H "Authorization: Bearer $TOKEN"
 
 # curl -X POST "http://127.0.0.1:8000/dataset-recsys/recommend/ap" \

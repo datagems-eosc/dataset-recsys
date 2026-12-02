@@ -19,6 +19,9 @@ from dataset_recsys.api.routes import mathe
 
 import dataset_recsys.utils.mathe_syncer as mathe_syncer_module
 
+# Admin callers skip the MathE browse-grant lookup, so these tests need no gateway.
+ADMIN_CLAIMS = {"sub": "test-admin", "realm_access": {"roles": ["dg_admin"]}}
+
 class FakeSyncer:
     def __init__(self, db_path: Path):
         self.db_path = db_path
@@ -800,7 +803,7 @@ def test_status_endpoint_returns_sync_metadata_and_failed_material_ids(monkeypat
     )
     monkeypatch.setattr(mathe, "syncer", fake_syncer)
 
-    response = asyncio.run(mathe.get_status())
+    response = asyncio.run(mathe.get_status(claims=ADMIN_CLAIMS, token="test-token"))
 
     assert response["sync_status"] == "completed"
     assert response["total_materials"] == 4
@@ -826,7 +829,7 @@ def test_status_endpoint_lists_video_registry_gaps(monkeypatch):
     )
     monkeypatch.setattr(mathe, "syncer", fake_syncer)
 
-    response = asyncio.run(mathe.get_status())
+    response = asyncio.run(mathe.get_status(claims=ADMIN_CLAIMS, token="test-token"))
 
     assert response["video_registry_gaps"] == [
         {"material_id": "487", "video_id": None, "link": "https://vimeo.com/1", "reason": "unrecognised_link"},
@@ -848,7 +851,7 @@ def test_status_endpoint_lists_document_registry_gaps(monkeypatch):
     )
     monkeypatch.setattr(mathe, "syncer", fake_syncer)
 
-    response = asyncio.run(mathe.get_status())
+    response = asyncio.run(mathe.get_status(claims=ADMIN_CLAIMS, token="test-token"))
 
     assert response["document_registry_gaps"] == [
         {"material_id": "222", "file_ext": "pdf", "reason": "missing_source_file"},
@@ -897,7 +900,7 @@ def test_status_endpoint_marks_old_running_sync_as_stale(monkeypatch):
     )
     monkeypatch.setattr(mathe, "syncer", fake_syncer)
 
-    response = asyncio.run(mathe.get_status())
+    response = asyncio.run(mathe.get_status(claims=ADMIN_CLAIMS, token="test-token"))
 
     assert response["sync_status"] == "stale"
     assert response["last_sync_heartbeat_at"] == "2000-01-01T10:25:18Z"

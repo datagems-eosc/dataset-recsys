@@ -6,9 +6,9 @@ All endpoints are served under the `/dataset-recsys` prefix. Interactive OpenAPI
 
 * **Bearer Token:** All recommendation, management, and MathE endpoints require an OAuth2 Bearer token.
 
-* **Role-Based Access Control (RBAC):** Endpoints enforce role requirements via token claims (`dg_user`, `dg_admin`, `dg_dataset-curator`, `dg_system`, `user`).
+* **Role-Based Access Control (RBAC):** Endpoints enforce role requirements via token claims (`dg_user`, `dg_admin`, `dg_dataset-curator`, `dg_system`).
 
-* **Dataset-Level Grants:** Standard users (`dg_user`) must hold the `dg_ds-browse` grant on the source dataset (and any returned recommended datasets) for DataGEMS recommendations, or entity-level authorization for the MathE dataset (`9b25bc46-8bd3-4f7f-94b4-52dbc38c130f`). Privileged roles bypass per-entity grant checks.
+* **Dataset-Level Grants:** Standard users (`dg_user`) must hold the `dg_ds-browse` grant on the source dataset (and any returned recommended datasets) for DataGEMS recommendations, or the `dg_ds-browse` grant on the MathE dataset for MathE endpoints. `dg_admin` and `dg_system` bypass per-entity grant checks. `dg_dataset-curator` may run processing operations (add, update, remove, MathE sync) on any dataset, but its reads go through its browse grants like any other user.
 
 ## DataGEMS Dataset Recommendation
 
@@ -56,7 +56,7 @@ Administrative endpoints for synchronizing dataset embeddings and recommendation
 
 ## MathE Recommendation Service
 
-Endpoints for the Higher Education use case (UC1T2), recommending documents and videos for MathE questions and managing the MathE catalog sync. All endpoints require one of: `user`, `dg_user`, or `dg_system`.
+Endpoints for the Higher Education use case (UC1T2), recommending documents and videos for MathE questions and managing the MathE catalog sync. Recommendation and status endpoints require `dg_user` plus a `dg_ds-browse` grant on the MathE dataset (admin and system bypass the grant). `/sync` and `/sync/rebuild` require `dg_admin`, `dg_dataset-curator` or `dg_system`.
 
 | Method | Path | Summary |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ Endpoints for the Higher Education use case (UC1T2), recommending documents and 
 
 ## Service Health & Diagnostics
 
-Unauthenticated endpoints for liveness, readiness, and Qdrant inspection.
+Liveness and readiness endpoints are public. `/debug/schema` requires a token with `dg_admin` or `dg_system`.
 
 | Method | Path | Summary |
 | --- | --- | --- |

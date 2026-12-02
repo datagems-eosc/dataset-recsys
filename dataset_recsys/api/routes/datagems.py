@@ -148,23 +148,8 @@ async def get_recommendations(
 
     lookup_id = request.entity_id
     try:
-        entity_status = qdrant_client.get_entity_status(application="ds2ds", entity_id=lookup_id)
-
-        if entity_status == "NOT_FOUND":
-            log.warning("Requested entity does not exist in backend catalog", entity_id=lookup_id)
-            write_request_log_to_sqlite(
-                user_id=user_subject,
-                action="get_recommendations",
-                entity_id=lookup_id,
-                requested_n=request.n,
-                status_code=404,
-                duration_ms=(time.time() - start_time) * 1000,
-            )
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"The dataset ID '{lookup_id}' was not found in our system.",
-            )
-        
+        # Check the caller's grant before looking the dataset up, so that a
+        # caller without access cannot tell whether the dataset ID exists.
         authorized_entities = await security.get_authorized_entity_ids(claims, token)
         
         # If authorized_entities is None, the user holds a privileged role and bypasses per-dataset checks
@@ -195,6 +180,23 @@ async def get_recommendations(
                 )
 
             log.info(f"User {user_subject} authorized for {lookup_id} with role: {user_role}")
+
+        entity_status = qdrant_client.get_entity_status(application="ds2ds", entity_id=lookup_id)
+
+        if entity_status == "NOT_FOUND":
+            log.warning("Requested entity does not exist in backend catalog", entity_id=lookup_id)
+            write_request_log_to_sqlite(
+                user_id=user_subject,
+                action="get_recommendations",
+                entity_id=lookup_id,
+                requested_n=request.n,
+                status_code=404,
+                duration_ms=(time.time() - start_time) * 1000,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"The dataset ID '{lookup_id}' was not found in our system.",
+            )
 
         if entity_status == "NO_RECOMMENDATIONS":
             log.info("Entity exists, but has no precomputed recommendations", entity_id=lookup_id)

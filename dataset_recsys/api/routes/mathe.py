@@ -38,6 +38,33 @@ logger = structlog.get_logger(__name__)
 accounting_logger = structlog.get_logger("accounting")
 
 router = APIRouter(prefix="/dataset-recsys/mathe", tags=["MathE Recommendation Service"])
+
+
+async def require_mathe_browse_grant(claims: dict, token: str) -> None:
+    """Raise 403 unless the caller may browse the MathE dataset.
+
+    Admin and system callers pass without a grant; everyone else, curators
+    included, needs a dg_ds-browse context grant on the MathE dataset.
+    """
+    user_subject = (claims or {}).get("sub")
+    authorized_entities = await security.get_authorized_entity_ids(claims, token)
+    if authorized_entities is None:
+        logger.info(
+            "User authorized via privileged role; skipping entity-grant check for MathE dataset",
+            UserId=user_subject,
+            dataset_id=MATHE_DATASET_ID,
+        )
+        return
+    if authorized_entities.get(MATHE_DATASET_ID) != "dg_ds-browse":
+        logger.warning(
+            "User not authorized for MathE dataset",
+            UserId=user_subject,
+            dataset_id=MATHE_DATASET_ID,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient permissions for the MathE dataset.",
+        )
 mathe_client: MatheMirrorClient | None = None
 qdrant_client: QdrantStorageClient | None = None
 
@@ -129,26 +156,7 @@ async def _get_content_recommendations(
                 detail="Question ID must be an integer.",
             )
 
-        authorized_entities = await security.get_authorized_entity_ids(claims, token)
-        
-        # Handle privileged role bypass (None) vs regular dictionary permission checks
-        if authorized_entities is None:
-            log.info(
-                "User %s authorized via privileged role; skipping entity-grant check for MathE dataset %s",
-                user_subject,
-                MATHE_DATASET_ID,
-            )
-        else:
-            if MATHE_DATASET_ID not in authorized_entities:
-                log.warning(
-                    "User %s not authorized for MathE dataset %s",
-                    user_subject,
-                    MATHE_DATASET_ID,
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Insufficient permissions to access MathE recommendations.",
-                )
+        await require_mathe_browse_grant(claims, token)
 
         def run_recommender() -> list[str]:
             qdrant = get_qdrant_client()
@@ -227,7 +235,7 @@ has a ranking signal.
 )
 async def get_document_recommendations(
     request: MatheRecsRequest = Body(...),
-    claims: dict = Depends(security.require_role(["user", "dg_user", "dg_system"])),
+    claims: dict = Depends(security.require_role(["dg_user"])),
     token: str = Depends(security.oauth2_scheme),
 ):
     return await _get_content_recommendations(
@@ -254,7 +262,7 @@ ranking signal.
 )
 async def get_video_recommendations(
     request: MatheRecsRequest = Body(...),
-    claims: dict = Depends(security.require_role(["user", "dg_user", "dg_system"])),
+    claims: dict = Depends(security.require_role(["dg_user"])),
     token: str = Depends(security.oauth2_scheme),
 ):
     return await _get_content_recommendations(
@@ -269,7 +277,7 @@ async def get_video_recommendations(
 @router.post("/sync")
 async def sync_data(
     background_tasks: BackgroundTasks,
-    claims: dict = Depends(security.require_role(["user", "dg_user", "dg_system"])),
+    claims: dict = Depends(security.require_role(["dg_admin", "dg_dataset-curator", "dg_system"])),
     token: str = Depends(security.oauth2_scheme),
 ):
     """
@@ -302,7 +310,7 @@ async def sync_data(
 @router.post("/sync/rebuild")
 async def rebuild_catalog(
     background_tasks: BackgroundTasks,
-    claims: dict = Depends(security.require_role(["user", "dg_user", "dg_system"])),
+    claims: dict = Depends(security.require_role(["dg_admin", "dg_dataset-curator", "dg_system"])),
     token: str = Depends(security.oauth2_scheme),
 ):
     """
@@ -334,12 +342,13 @@ async def rebuild_catalog(
 
 @router.get("/status")
 async def get_status(
-    claims: dict = Depends(security.require_role(["user", "dg_user", "dg_system"])),
+    claims: dict = Depends(security.require_role(["dg_user"])),
     token: str = Depends(security.oauth2_scheme),    
 ):
     """Returns the current MathE sync status and metadata about the materials being processed."""
     claims = claims if isinstance(claims, dict) else {}
     user_subject = claims.get("sub")
+    await require_mathe_browse_grant(claims, token)
     accounting_logger.info(
         "Sync Status Requested",
         Action="get_status",

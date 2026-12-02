@@ -1,5 +1,7 @@
 import structlog
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+
+from dataset_recsys.api.security import security
 
 from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 
@@ -57,10 +59,13 @@ async def root():
 @router.get(
     "/debug/schema",
     summary="Get database schema",
-    description="Retrieve the database schema for the embedding storage.",
+    description="Retrieve the database schema for the embedding storage. Restricted to `dg_admin` and `dg_system`.",
     tags=["Service Health"],
 )
-async def get_schema():
+async def get_schema(
+    claims: dict = Depends(security.require_exact_role(["dg_admin", "dg_system"])),
+    token: str = Depends(security.oauth2_scheme),
+):
     try:
         schema = get_qdrant_client().get_schema_overview()
         return {"status": "ok", "schema": schema}

@@ -23,7 +23,7 @@ def api(monkeypatch):
             return ["restricted", "allowed", "wrong-role", "also-allowed"]
 
     async def grants(claims, token):
-        return None if security.has_privileged_dataset_role(claims) else state["grants"]
+        return None if security.has_privileged_read_role(claims) else state["grants"]
 
     monkeypatch.setattr(datagems, "qdrant_client", Storage())
     monkeypatch.setattr(security, "get_authorized_entity_ids", grants)
@@ -56,7 +56,7 @@ def recommendation_ids(response, endpoint):
 
 
 @pytest.mark.parametrize("endpoint", ["direct", "ap"])
-@pytest.mark.parametrize("role", ["dg_admin", "dg_dataset-curator", "dg_system"])
+@pytest.mark.parametrize("role", ["dg_admin", "dg_system"])
 def test_privileged_roles_keep_global_access(api, endpoint, role):
     client, state = api
     state["claims"]["realm_access"]["roles"] = [role]
@@ -96,3 +96,44 @@ def test_user_without_platform_role_is_forbidden_even_with_browse_grant(api, end
 def test_authentication_is_required(api, endpoint):
     client, _ = api
     assert request(client, endpoint, authenticated=False).status_code == 401
+
+
+@pytest.mark.parametrize("endpoint", ["direct", "ap"])
+def test_curator_reads_are_filtered_by_browse_grants(api, endpoint):
+    client, state = api
+    state["claims"]["realm_access"]["roles"] = ["dg_dataset-curator"]
+    state["grants"] = {"source": "dg_ds-browse", "allowed": "dg_ds-browse"}
+    response = request(client, endpoint)
+    assert response.status_code == 200
+    assert recommendation_ids(response, endpoint) == ["allowed"]
+
+
+@pytest.mark.parametrize("endpoint", ["direct", "ap"])
+def test_curator_without_source_grant_is_forbidden(api, endpoint):
+    client, state = api
+    state["claims"]["realm_access"]["roles"] = ["dg_dataset-curator"]
+    state["grants"] = {"allowed": "dg_ds-browse"}
+    assert request(client, endpoint).status_code == 403
+
+
+def test_unknown_dataset_without_grant_returns_403_not_404(api, monkeypatch):
+    client, state = api
+
+    class EmptyStorage:
+        def get_entity_status(self, application, entity_id):
+            return "NOT_FOUND"
+
+    monkeypatch.setattr(datagems, "qdrant_client", EmptyStorage())
+    assert request(client, "direct").status_code == 403
+
+
+def test_unknown_dataset_with_grant_returns_404(api, monkeypatch):
+    client, state = api
+    state["grants"] = {"source": "dg_ds-browse"}
+
+    class EmptyStorage:
+        def get_entity_status(self, application, entity_id):
+            return "NOT_FOUND"
+
+    monkeypatch.setattr(datagems, "qdrant_client", EmptyStorage())
+    assert request(client, "direct").status_code == 404

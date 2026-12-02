@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from dataset_recsys.api.security import security
 
 from dataset_recsys.storage.qdrant_client import QdrantStorageClient
+from dataset_recsys.errors import ServiceError
 
 logger = structlog.get_logger(__name__)
 router = APIRouter(prefix="/dataset-recsys", tags=["Service Health"])
@@ -39,7 +40,7 @@ async def health_check():
             "status": "ok",
             "qdrant": "connected",
         }
-    except HTTPException:
+    except (HTTPException, ServiceError):
         raise
     except Exception as e:
         logger.error(f"Health check error: {e}", exc_info=True)

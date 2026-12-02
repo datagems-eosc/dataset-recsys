@@ -7,6 +7,8 @@ from dataset_recsys.ingestion.moma_dataset import MomaDataset
 
 
 class FakeResponse:
+    status_code = 200
+
     def __init__(self, payload):
         self._payload = payload
 

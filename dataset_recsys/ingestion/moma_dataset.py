@@ -1,9 +1,14 @@
-from fastapi import HTTPException
 import requests
+import structlog
+
+from dataset_recsys.errors import UpstreamServiceError, dataset_not_found, response_body
 from dataset_recsys.ingestion.fetch_gems_datasets import (
     DatasetProfile,
     get_dmm_base_url,
 )
+
+
+logger = structlog.get_logger(__name__)
 
 
 def moma_search_url() -> str:
@@ -18,7 +23,11 @@ class MomaDataset:
     def _moma_get(
         self, endpoint: str | None = None, params: dict | None = None
     ) -> dict:
-        """Generalized GET request to MOMA with user token attached."""
+        """Generalized GET request to MOMA with user token attached.
+
+        Failures are raised as UpstreamServiceError so the API returns them
+        in the common error format, with MoMa's own error object in ``causes``.
+        """
         endpoint = endpoint or moma_search_url()
         try:
             resp = requests.get(
@@ -27,17 +36,23 @@ class MomaDataset:
                 headers={"Authorization": f"Bearer {self.user_token}"},
                 timeout=10,
             )
-            resp.raise_for_status()
-            data = resp.json()
-            return data
-
+        except requests.Timeout as e:
+            logger.error("MoMa request timed out", error=str(e))
+            raise UpstreamServiceError.unreachable("MoMa", "MOMA_UNAVAILABLE", timeout=True) from e
         except requests.RequestException as e:
-            print(f"Request to MOMA failed: {e}")
-            raise HTTPException(502, "Request to MOMA failed.")
+            logger.error("MoMa request failed", error=str(e))
+            raise UpstreamServiceError.unreachable("MoMa", "MOMA_UNAVAILABLE") from e
 
-        except requests.exceptions.JSONDecodeError:
-            print("Invalid JSON response from MOMA.")
-            raise HTTPException(502, "Invalid response from MOMA.")
+        if resp.status_code >= 400:
+            body = response_body(resp)
+            logger.error("MoMa returned an error", status_code=resp.status_code, response=body)
+            raise UpstreamServiceError.from_response("MoMa", "MOMA_ERROR", resp.status_code, body)
+
+        try:
+            return resp.json()
+        except ValueError as e:
+            logger.error("MoMa returned a non-JSON response", status_code=resp.status_code)
+            raise UpstreamServiceError.invalid_response("MoMa", "MOMA_INVALID_RESPONSE") from e
 
     def get_from_external(self, id: str):
         self.external_id = id
@@ -62,7 +77,11 @@ class MomaDataset:
         data = self._moma_get(
             params={"nodeIds": [id], "properties": properties}
         )
-        return data["datasets"][0]["nodes"][0]["properties"]
+        try:
+            return data["datasets"][0]["nodes"][0]["properties"]
+        except (KeyError, IndexError, TypeError):
+            # MoMa knows no such dataset, or the caller cannot see it.
+            raise dataset_not_found(id)
 
     def get_all_external_ids(self):
         data = self._moma_get(params={"properties": ["name"]})

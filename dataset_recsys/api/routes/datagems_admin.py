@@ -9,6 +9,7 @@ from dataset_recsys.api.security import security
 from dataset_recsys.ingestion.moma_dataset import MomaDataset
 from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 from dataset_recsys.workflows.incremental_update import process_incremental_update
+from dataset_recsys.errors import ServiceError, dataset_not_found
 
 logger = structlog.get_logger(__name__)
 accounting_logger = structlog.get_logger("accounting")
@@ -130,7 +131,7 @@ async def add_dataset(
             "status": "success",
             "message": f"Dataset {entity_id} successfully added and recommendations updated.",
         }
-    except HTTPException:
+    except (HTTPException, ServiceError):
         raise
     except Exception as e:
         log.error(f"Error adding dataset {entity_id}: {e}", exc_info=True)
@@ -212,10 +213,7 @@ async def update_dataset_metadata(
         )
 
         if not existence.get(entity_id, False):
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Dataset {entity_id} not found in the system."
-            )
+            raise dataset_not_found(entity_id)
 
         # 2. Retrieve the latest metadata from MoMa before removing
         # the existing entry.
@@ -233,10 +231,7 @@ async def update_dataset_metadata(
         )
 
         if not was_removed:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Dataset {entity_id} not found in the system."
-            )
+            raise dataset_not_found(entity_id)
 
         # 4. Re-add the dataset using its updated metadata.
         was_added = await process_incremental_update(
@@ -263,7 +258,7 @@ async def update_dataset_metadata(
             "message": f"Dataset {entity_id} metadata successfully updated.",
         }
 
-    except HTTPException:
+    except (HTTPException, ServiceError):
         raise
     except Exception as e:
         log.error(
@@ -335,10 +330,7 @@ async def remove_dataset(
 
         if not was_removed:
             log.warning("Removal failed: dataset does not exist.")
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Dataset {entity_id} not found in the system."
-            )
+            raise dataset_not_found(entity_id)
 
         accounting_logger.info(
             "Dataset Removal Processed",
@@ -353,7 +345,7 @@ async def remove_dataset(
             "message": f"Dataset {entity_id} removed from the system.",
         }
 
-    except HTTPException:
+    except (HTTPException, ServiceError):
         raise
     except Exception as e:
         log.error(f"Error during removal of {entity_id}: {e}", exc_info=True)

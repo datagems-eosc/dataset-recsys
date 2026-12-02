@@ -5,7 +5,12 @@ import requests
 import urllib3
 from dotenv import load_dotenv
 
+import structlog
+
+from dataset_recsys.errors import UpstreamServiceError, response_body
 from dataset_recsys.ingestion.fetch_gems_datasets import DatasetProfile
+
+logger = structlog.get_logger(__name__)
 
 # load_dotenv()
 
@@ -53,14 +58,31 @@ def get_token(force_refresh: bool = False) -> str:
             "Missing SCAYLE_BASE_URL / SCAYLE_USERNAME / SCAYLE_PASSWORD in the environment."
         )
 
-    r = requests.post(
-        f"{SCAYLE_BASE_URL}/v1/auths/ldap",
-        json={"user": SCAYLE_USERNAME, "password": SCAYLE_PASSWORD},
-        headers={"Accept": "application/json", "Content-Type": "application/json"},
-        verify=VERIFY_SSL,
-        timeout=TIMEOUT,
-    )
-    r.raise_for_status()
+    try:
+        r = requests.post(
+            f"{SCAYLE_BASE_URL}/v1/auths/ldap",
+            json={"user": SCAYLE_USERNAME, "password": SCAYLE_PASSWORD},
+            headers={"Accept": "application/json", "Content-Type": "application/json"},
+            verify=VERIFY_SSL,
+            timeout=TIMEOUT,
+        )
+    except requests.Timeout as e:
+        logger.error("SCAYLE login timed out", error=str(e))
+        raise UpstreamServiceError.unreachable("SCAYLE", "SCAYLE_UNAVAILABLE", timeout=True) from e
+    except requests.RequestException as e:
+        logger.error("SCAYLE login failed: service not reachable", error=str(e))
+        raise UpstreamServiceError.unreachable("SCAYLE", "SCAYLE_UNAVAILABLE") from e
+
+    if r.status_code >= 400:
+        # Read SCAYLE's reason (e.g. {"detail": "LDAP authentication failed."})
+        # before failing, so it reaches the logs under the correlation ID.
+        body = response_body(r)
+        logger.error("SCAYLE login failed", status_code=r.status_code, response=body)
+        raise UpstreamServiceError.from_response(
+            "SCAYLE", "SCAYLE_AUTH_FAILED", r.status_code, body,
+            message="Login to the SCAYLE model service failed.",
+        )
+
     _TOKEN = r.json()["token"]
     return _TOKEN
 
@@ -73,6 +95,7 @@ def _request(method: str, path: str, **kwargs) -> requests.Response:
     """
     relogged = False
     last_error: Exception | None = None
+    last_response: requests.Response | None = None
 
     for attempt in range(MAX_RETRIES + 1):
         headers = {"Authorization": f"Bearer {get_token()}", **kwargs.pop("headers", {})}
@@ -94,14 +117,28 @@ def _request(method: str, path: str, **kwargs) -> requests.Response:
                 continue
             if r.status_code < 500:
                 return r
-            last_error = RuntimeError(f"SCAYLE server error ({r.status_code}): {r.text}")
+            last_response = r
+            last_error = RuntimeError(f"SCAYLE server error ({r.status_code})")
 
         if attempt < MAX_RETRIES:
             wait = BACKOFF_BASE_SECONDS ** (attempt + 1)
             print(f"SCAYLE request failed ({last_error}); retrying in {wait}s...")
             time.sleep(wait)
 
-    raise RuntimeError(f"SCAYLE request failed after {MAX_RETRIES + 1} attempts: {last_error}")
+    if last_response is not None:
+        body = response_body(last_response)
+        logger.error(
+            "SCAYLE request failed after retries",
+            path=path,
+            attempts=MAX_RETRIES + 1,
+            status_code=last_response.status_code,
+            response=body,
+        )
+        raise UpstreamServiceError.from_response("SCAYLE", "SCAYLE_ERROR", last_response.status_code, body)
+    logger.error("SCAYLE not reachable after retries", path=path, attempts=MAX_RETRIES + 1, error=str(last_error))
+    raise UpstreamServiceError.unreachable(
+        "SCAYLE", "SCAYLE_UNAVAILABLE", timeout=isinstance(last_error, requests.Timeout)
+    ) from last_error
 
 
 def list_models() -> list[str]:
@@ -205,7 +242,9 @@ def call_scayle(prompt: str, llm: str = DEFAULT_LLM, max_tokens: int | None = No
 
     r = _request("POST", "/chat/completions", json=body, headers={"Content-Type": "application/json"})
     if r.status_code != 200:
-        raise RuntimeError(f"SCAYLE chat failed ({r.status_code}): {r.text}")
+        body = response_body(r)
+        logger.error("SCAYLE chat failed", model=model_id, status_code=r.status_code, response=body)
+        raise UpstreamServiceError.from_response("SCAYLE", "SCAYLE_ERROR", r.status_code, body)
 
     output = r.json()
     content = output["choices"][0]["message"].get("content") or ""
@@ -309,7 +348,9 @@ def ocr_image(image_bytes: bytes, mime: str = "image/png", llm: str = OCR_LLM,
     }
     r = _request("POST", "/chat/completions", json=body, headers={"Content-Type": "application/json"})
     if r.status_code != 200:
-        raise RuntimeError(f"SCAYLE OCR failed ({r.status_code}): {r.text}")
+        body = response_body(r)
+        logger.error("SCAYLE OCR failed", status_code=r.status_code, response=body)
+        raise UpstreamServiceError.from_response("SCAYLE", "SCAYLE_ERROR", r.status_code, body)
     return (r.json()["choices"][0]["message"].get("content") or "").strip()
 
 

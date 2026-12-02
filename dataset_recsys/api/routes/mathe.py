@@ -28,6 +28,7 @@ from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 from dataset_recsys.utils.mathe_syncer import MathE_Syncer
 from dataset_recsys.workflows.mathe_sync_pipeline import run_full_mathe_pipeline, run_incremental_mathe_pipeline
 from dataset_recsys.api.security import security
+from dataset_recsys.errors import ServiceError
 
 MATHE_PATH = Path(os.getenv("MATHE_PATH", "s3/default"))
 MATHE_DATASET_ID = "9b25bc46-8bd3-4f7f-94b4-52dbc38c130f"
@@ -209,7 +210,7 @@ async def _get_content_recommendations(
             question_id=question_id,
             recommendations=recommendations,
         )
-    except HTTPException:
+    except (HTTPException, ServiceError):
         raise
     except Exception as error:
         log.error(

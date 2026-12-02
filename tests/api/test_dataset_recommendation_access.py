@@ -4,6 +4,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from dataset_recsys.api.error_handlers import register_error_handlers
 from dataset_recsys.api.routes import datagems
 from dataset_recsys.api.security import security
 
@@ -12,6 +13,7 @@ from dataset_recsys.api.security import security
 def api(monkeypatch):
     app = FastAPI()
     app.include_router(datagems.router)
+    register_error_handlers(app)
     state = {"claims": {"sub": "test-user", "realm_access": {"roles": ["dg_user"]}}, "grants": {}}
     app.dependency_overrides[security.get_current_user_claims] = lambda: state["claims"]
 

@@ -10,6 +10,9 @@ from structlog.types import EventDict, Processor
 
 correlation_id_var: ContextVar[str] = ContextVar("correlation_id", default=None)
 
+# Header that carries the correlation ID in requests and responses.
+CORRELATION_HEADER = "x-tracking-correlation"
+
 
 async def request_response_logging_middleware(request: Request, call_next):
     """
@@ -70,24 +73,28 @@ async def correlation_id_middleware(request: Request, call_next):
     FastAPI middleware to extract or generate a correlation ID
     and store it in a context variable for the request's lifetime.
     """
-    correlation_id = request.headers.get("x-tracking-correlation")
+    correlation_id = request.headers.get(CORRELATION_HEADER)
     if not correlation_id:
         correlation_id = str(uuid.uuid4())
 
+    # Also kept on the request so exception handlers that run outside this
+    # middleware can put the same ID in the error body.
+    request.state.correlation_id = correlation_id
     token = correlation_id_var.set(correlation_id)
-
-    response: Response = await call_next(request)
-    response.headers["x-tracking-correlation"] = get_correlation_id()
-
-    correlation_id_var.reset(token)
-    return response
+    try:
+        response: Response = await call_next(request)
+        response.headers[CORRELATION_HEADER] = correlation_id
+        return response
+    finally:
+        correlation_id_var.reset(token)
 
 
 def datagems_log_formatter(_, __, event_dict: EventDict) -> EventDict:
     formatted_event = {}
     formatted_event["@t"] = event_dict.pop("timestamp", None)
     formatted_event["@mt"] = event_dict.pop("event", None)
-    level = event_dict.pop("log_level", "info")
+    # structlog.stdlib.add_log_level stores the level under "level".
+    level = event_dict.pop("log_level", None) or event_dict.pop("level", "info")
     formatted_event["@l"] = level.capitalize()
     correlation_id_obj = event_dict.pop("correlation_id", None)
     if callable(correlation_id_obj):
@@ -111,7 +118,8 @@ def datagems_log_formatter_cf2(_, __, event_dict: EventDict) -> EventDict:
 
     event_dict["Timestamp"] = event_dict.pop("timestamp", None)
     event_dict["Message"] = event_dict.pop("event", None)
-    level = event_dict.pop("log_level", "info")
+    # structlog.stdlib.add_log_level stores the level under "level".
+    level = event_dict.pop("log_level", None) or event_dict.pop("level", "info")
     event_dict["LogLevel"] = level.capitalize()
 
     correlation_id_obj = event_dict.pop("correlation_id", None)
@@ -131,6 +139,8 @@ def setup_logging():
         structlog.stdlib.add_logger_name,
         structlog.stdlib.add_log_level,
         structlog.processors.TimeStamper(fmt="iso"),
+        # Render exc_info as a traceback string; without it JSON logs lose tracebacks.
+        structlog.processors.format_exc_info,
         datagems_log_formatter_cf2,
     ]
     structlog.configure(

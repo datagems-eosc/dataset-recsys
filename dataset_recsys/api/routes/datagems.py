@@ -37,6 +37,8 @@ ap_errors_data = load_json_file(AP_DOCS_ERROR_EXAMPLES_PATH)
 ap_request_example = load_json_file(AP_REQUEST_EXAMPLE_PATH)
 
 from dataset_recsys.utils.sqlite_log_writer import start_daily_purge_scheduler, write_request_log_to_sqlite
+from dataset_recsys.errors import ServiceError, dataset_not_found
+
 @router.on_event("startup")
 async def startup_event():
     # Spawns the background thread loop once as the pod initializes
@@ -193,10 +195,7 @@ async def get_recommendations(
                 status_code=404,
                 duration_ms=(time.time() - start_time) * 1000,
             )
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"The dataset ID '{lookup_id}' was not found in our system.",
-            )
+            raise dataset_not_found(lookup_id)
 
         if entity_status == "NO_RECOMMENDATIONS":
             log.info("Entity exists, but has no precomputed recommendations", entity_id=lookup_id)
@@ -268,7 +267,7 @@ async def get_recommendations(
             entity_id=request.entity_id,
             recommendations=filtered_recs,
         )
-    except HTTPException:
+    except (HTTPException, ServiceError):
         raise
     except Exception as e:
         log.error("Unexpected error", error=str(e), exc_info=True)
@@ -356,9 +355,9 @@ async def get_recommendations_ap(
         )
         updated_ap = create_recommendation_response_ap(analytical_pattern, search_response)
         return updated_ap
-    except HTTPException:
+    except (HTTPException, ServiceError):
         raise
     except Exception as e:
         logger.error(f"Error processing recommendation AP request: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"An unexpected error occurred: {e}")
+        raise HTTPException(status_code=500, detail="Internal Server Error")
 

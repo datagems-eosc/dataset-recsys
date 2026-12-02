@@ -98,6 +98,46 @@ Liveness and readiness endpoints are public. `/debug/schema` requires a token wi
 | `GET` | `/dataset-recsys/health` | Readiness check verifying Qdrant connectivity (`200 OK` with `{"status": "ok", "qdrant": "connected"}`, or `503 Service Unavailable`). |
 | `GET` | `/dataset-recsys/debug/schema` | Returns an overview of the Qdrant vector storage collections and schema.|
 
+## Error Responses
+
+Every `4XX` and `5XX` response uses the common DataGEMS error format:
+
+```json
+{
+  "source": "dataset-recsys",
+  "code": "DATASET_NOT_FOUND",
+  "visibility": "user",
+  "message": "The dataset does not exist or is not accessible.",
+  "context": {"datasetId": "<dataset id>"},
+  "correlationId": "<correlation id>"
+}
+```
+
+* `visibility: user` messages are written for end users and can be shown as they are. `system` messages are for the calling service.
+* `correlationId` is taken from the `x-tracking-correlation` request header (or generated) and returned in the same response header. Internal details are logged under it and never returned.
+* When a service we call fails, the response is `424` (or `502`/`503`/`504`), and `causes` lists that service's error object with its `statusCode`, followed by its own `causes`. The last entry is the initial cause. Bodies that are not valid error objects are not copied.
+
+| Code | HTTP status | Visibility | Meaning | What the caller can do |
+| --- | --- | --- | --- | --- |
+| `VALIDATION_ERROR` | 422 | user | A query parameter or body field is missing or invalid. `context.errors` lists each `field` and `message`. | Fix the listed fields and retry. |
+| `INVALID_REQUEST` | 422 | user | The request is well-formed but its content is invalid (e.g. empty ID, malformed AP graph). | Fix the request as the message describes. |
+| `BAD_REQUEST` | 400 | user | The request cannot be processed. | Fix the request. |
+| `AUTHENTICATION_REQUIRED` | 401 | user | The access token is missing, invalid or expired. | Obtain a new token and retry. |
+| `FORBIDDEN` | 403 | user | The caller lacks the required role or `dg_ds-browse` grant. | Request access to the dataset. |
+| `DATASET_NOT_FOUND` | 404 | user | The dataset is not in the recommender (or MoMa), or the caller cannot see it. `context.datasetId` names it. | Check the ID; add the dataset first if it is new. |
+| `NOT_FOUND` | 404 | user | Another requested resource does not exist. | Check the request. |
+| `ROUTE_NOT_FOUND` | 404 | system | No endpoint exists at this path. | Check the URL and API version. |
+| `METHOD_NOT_ALLOWED` | 405 | system | The endpoint does not accept this HTTP method. | Use the documented method. |
+| `MOMA_ERROR` | 424 | system | MoMa returned an error. `causes` holds MoMa's error. | Retry later; if it persists, check MoMa. |
+| `MOMA_UNAVAILABLE` | 503 / 504 | system | MoMa could not be reached or timed out. | Retry later. |
+| `MOMA_INVALID_RESPONSE` | 502 | system | MoMa answered with an unreadable response. | Report it with the `correlationId`. |
+| `SCAYLE_AUTH_FAILED` | 424 | system | The service could not log in to the SCAYLE model service. | Operators: check the SCAYLE credentials and restart the pod. |
+| `SCAYLE_ERROR` | 424 | system | SCAYLE returned an error for a summary or OCR request. | Retry later. |
+| `SCAYLE_UNAVAILABLE` | 503 / 504 | system | SCAYLE could not be reached or timed out. | Retry later. |
+| `AUTH_PROVIDER_ERROR` | 424 / 503 | system | The identity provider failed while validating the token. | Retry later. |
+| `SERVICE_UNAVAILABLE` | 503 | system | The service or its vector store is not ready (`/health`). | Retry later. |
+| `INTERNAL_ERROR` | 500 | system | An unexpected error occurred. | Retry; if it persists, report the `correlationId`. |
+
 ## OpenAPI Specification
 
 Generated from the running service:

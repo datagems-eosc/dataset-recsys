@@ -174,7 +174,6 @@ never return a video, and the reverse.
 | `DATAGEMS_AUTH_URL`, `DATAGEMS_CLIENT_ID`, `DATAGEMS_USER`, `DATAGEMS_PASSWORD` | Service account used by the dataset pipeline to read the catalog |
 | `DATAGEMS_POSTGRES_HOST`, `DATAGEMS_POSTGRES_PORT`, `DB_DS_NAME`, `DB_DS_USER`, `DB_DS_PASSWORD`, `DATAGEMS_POSTGRES_SCHEMA` | MathE mirror database |
 | `MATHE_PATH` | Root folder of the MathE material files and the sync catalog |
-| `MATHE_DATASET_ID` | DataGEMS dataset ID of the MathE catalog, used for the `dg_ds-browse` grant check. Required for non-admin access to MathE endpoints |
 | `SCAYLE_BASE_URL`, `SCAYLE_USERNAME`, `SCAYLE_PASSWORD`, `SCAYLE_VERIFY_SSL` | SCAYLE model service: dataset summaries and MathE document OCR. The service calls no other LLM provider |
 | `MATHE_EMBEDDING_MODEL` | Embedding model for MathE text. Default `BAAI/bge-m3` |
 | `MATHE_CURRICULAR_KEYWORD_WEIGHT`, `MATHE_VIDEO_KEYWORD_WEIGHT` | Keyword weight `w` for documents and for videos. Default `0.6` each |

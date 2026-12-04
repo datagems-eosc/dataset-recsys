@@ -8,7 +8,7 @@ All endpoints are served under the `/dataset-recsys` prefix. Interactive OpenAPI
 
 * **Role-Based Access Control (RBAC):** Endpoints enforce role requirements via token claims (`dg_user`, `dg_admin`, `dg_dataset-curator`, `dg_system`).
 
-* **Dataset-Level Grants:** Standard users (`dg_user`) must hold the `dg_ds-browse` grant on the source dataset (and any returned recommended datasets) for DataGEMS recommendations, or the `dg_ds-browse` grant on the MathE dataset for MathE endpoints. `dg_admin` and `dg_system` bypass per-entity grant checks. `dg_dataset-curator` may run processing operations (add, update, remove, MathE sync) on any dataset, but its reads go through its browse grants like any other user.
+* **Dataset-Level Grants:** Standard users (`dg_user`) must hold the `dg_ds-browse` grant on the source dataset (and any returned recommended datasets) for DataGEMS recommendations. MathE read endpoints check the grants on their registered sources as described below. `dg_admin` and `dg_system` bypass per-entity grant checks. Curator reads also require the applicable browse grants.
 
 ## DataGEMS Dataset Recommendation
 
@@ -56,7 +56,7 @@ Administrative endpoints for synchronizing dataset embeddings and recommendation
 
 ## MathE Recommendation Service
 
-Endpoints for the Higher Education use case (UC1T2), recommending documents and videos for MathE questions and managing the MathE catalog sync. Recommendation and status endpoints require `dg_user` plus a `dg_ds-browse` grant on the MathE dataset (admin and system bypass the grant). `/sync` and `/sync/rebuild` require `dg_admin`, `dg_dataset-curator` or `dg_system`.
+Endpoints for the Higher Education use case (UC1T2), recommending documents and videos for MathE questions and managing the MathE catalog sync. Video recommendations require browse access to the registered relational dataset. Document recommendations and status require browse access to both registered datasets because they use relational records and document data. Normal reads require `dg_user` or curator access in addition to the grants. Admin and system clients bypass the grant check. `/sync` and `/sync/rebuild` require `dg_admin`, `dg_dataset-curator` or `dg_system`. Initial source registration requires `dg_admin` or `dg_system`.
 
 | Method | Path | Summary |
 | --- | --- | --- |
@@ -78,13 +78,15 @@ Endpoints for the Higher Education use case (UC1T2), recommending documents and 
 
     * `200 OK`: Returns `{"question_id": "...", "recommendations": [{"material_id": "..."}]}`. Returns an empty `recommendations` list if the question ID is unknown or no eligible materials have a ranking signal.
 
-    * `403 Forbidden`: User lacks authorization for the MathE dataset.
+    * `403 Forbidden`: The caller lacks one or more required browse grants.
+    * `503 Service Unavailable`: A caller with at least one dataset browse grant reached the binding check, but the catalog has no valid binding. Callers with no browse grants receive `403`. Admin and system clients bypass the binding and grant checks for reads.
 
     * `422 Unprocessable Entity`: Missing `question`, missing `question_id`, or non-integer `question_id`.
 
 ### Sync & Status Endpoints (`/sync`, `/sync/rebuild`, `/status`)
 
 * **`POST /sync` & `POST /sync/rebuild`:** Execute asynchronously via FastAPI `BackgroundTasks` and immediately return `200 OK` with `"status": "Accepted"`.
+* **Initial registration:** An admin or system client sends a JSON body to `POST /sync/rebuild` with the UUID fields `document_dataset_id` and `relational_dataset_id`. These IDs come from the trusted onboarding request. The service validates the MoMa sources and saves the binding after a successful full rebuild. An existing binding cannot be reassigned to different datasets on the same index. Subsequent sync and rebuild requests may omit the body.
 
 * **`GET /status`:** Returns `sync_status` (marked `"stale"` if `"running"` with a heartbeat older than 30 minutes), `last_sync_started_at`, `last_sync_heartbeat_at`, `last_sync_completed_at`, `ranking_refresh`, material counts (`total_materials`, `ocr_completed_materials`, `ocr_pending_materials`), `ocr_failed_material_ids`, `video_registry_gaps`, `document_registry_gaps`, and `embeddings_created`.
 
@@ -128,6 +130,8 @@ Every `4XX` and `5XX` response uses the common DataGEMS error format:
 | `NOT_FOUND` | 404 | user | Another requested resource does not exist. | Check the request. |
 | `ROUTE_NOT_FOUND` | 404 | system | No endpoint exists at this path. | Check the URL and API version. |
 | `METHOD_NOT_ALLOWED` | 405 | system | The endpoint does not accept this HTTP method. | Use the documented method. |
+| `MATHE_CATALOG_UNBOUND` | 409 | user | No MathE source binding is registered. | Register the source datasets with a full rebuild. |
+| `MATHE_CATALOG_SOURCE_CONFLICT` | 409 | user | The MathE index is already bound to different datasets. | Use the bound source datasets or provision a separate index. |
 | `MOMA_ERROR` | 424 | system | MoMa returned an error. `causes` holds MoMa's error. | Retry later; if it persists, check MoMa. |
 | `MOMA_UNAVAILABLE` | 503 / 504 | system | MoMa could not be reached or timed out. | Retry later. |
 | `MOMA_INVALID_RESPONSE` | 502 | system | MoMa answered with an unreadable response. | Report it with the `correlationId`. |

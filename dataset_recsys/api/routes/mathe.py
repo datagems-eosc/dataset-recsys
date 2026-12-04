@@ -26,14 +26,16 @@ from dataset_recsys.mathe_recommenders.video_pool_ranker import (
 from dataset_recsys.storage.mathe_mirror_client import MatheMirrorClient
 from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 from dataset_recsys.utils.mathe_syncer import MathE_Syncer
-from dataset_recsys.workflows.mathe_sync_pipeline import run_full_mathe_pipeline, run_incremental_mathe_pipeline
+from dataset_recsys.workflows.mathe_catalog_binding import (
+    MatheDatasetSources,
+    prepare_mathe_sync,
+    read_mathe_catalog_sources,
+    run_bound_mathe_sync,
+)
 from dataset_recsys.api.security import security
 from dataset_recsys.errors import ServiceError
 
 MATHE_PATH = Path(os.getenv("MATHE_PATH", "s3/default"))
-# DataGEMS dataset ID of the MathE catalog, used for the per-dataset grant check.
-# Environment-specific: set per deployment.
-MATHE_DATASET_ID = os.getenv("MATHE_DATASET_ID", "").strip() or None
 SYNC_HEARTBEAT_STALE_AFTER = timedelta(minutes=30)
 syncer = MathE_Syncer(base_dir=MATHE_PATH)
 
@@ -43,37 +45,31 @@ accounting_logger = structlog.get_logger("accounting")
 router = APIRouter(prefix="/dataset-recsys/mathe", tags=["MathE Recommendation Service"])
 
 
-async def require_mathe_browse_grant(claims: dict, token: str) -> None:
-    """Raise 403 unless the caller may browse the MathE dataset.
-
-    Admin and system callers pass without a grant; everyone else, curators
-    included, needs a dg_ds-browse context grant on the MathE dataset.
-    """
-    user_subject = (claims or {}).get("sub")
+async def require_mathe_browse_grant(
+    claims: dict, token: str, *, videos_only: bool = False
+) -> None:
+    """Require browse access to every catalog source used by the endpoint."""
     authorized_entities = await security.get_authorized_entity_ids(claims, token)
     if authorized_entities is None:
-        logger.info(
-            "User authorized via privileged role; skipping entity-grant check for MathE dataset",
-            UserId=user_subject,
-            dataset_id=MATHE_DATASET_ID,
-        )
         return
-    if MATHE_DATASET_ID is None:
-        logger.error("MATHE_DATASET_ID is not set; cannot check MathE dataset grants")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The MathE dataset is not configured on this service.",
+    browse_ids = {dataset_id for dataset_id, role in authorized_entities.items() if role == "dg_ds-browse"}
+    if browse_ids:
+        binding = await run_in_threadpool(
+            lambda: read_mathe_catalog_sources(get_qdrant_client(), MATHE_PATH)
         )
-    if authorized_entities.get(MATHE_DATASET_ID) != "dg_ds-browse":
-        logger.warning(
-            "User not authorized for MathE dataset",
-            UserId=user_subject,
-            dataset_id=MATHE_DATASET_ID,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Insufficient permissions for the MathE dataset.",
-        )
+        if binding is None:
+            raise ServiceError(503, "SERVICE_UNAVAILABLE", "The MathE catalog is not registered.")
+        if binding.sources.browse_ids(videos_only=videos_only).issubset(browse_ids):
+            return
+    logger.warning(
+        "User not authorized for the MathE source datasets",
+        UserId=(claims or {}).get("sub"),
+        videos_only=videos_only,
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Insufficient permissions for the MathE source datasets.",
+    )
 mathe_client: MatheMirrorClient | None = None
 qdrant_client: QdrantStorageClient | None = None
 
@@ -165,7 +161,7 @@ async def _get_content_recommendations(
                 detail="Question ID must be an integer.",
             )
 
-        await require_mathe_browse_grant(claims, token)
+        await require_mathe_browse_grant(claims, token, videos_only=content_type == "video")
 
         def run_recommender() -> list[str]:
             qdrant = get_qdrant_client()
@@ -296,6 +292,8 @@ async def sync_data(
     /sync/rebuild to re-embed everything.
     """
     claims = claims if isinstance(claims, dict) else {}
+    qdrant = get_qdrant_client()
+    binding = await run_in_threadpool(prepare_mathe_sync, qdrant, MATHE_PATH, None, token)
     user_subject = claims.get("sub")
     accounting_logger.info(
         "Incremental Sync Triggered",
@@ -305,7 +303,7 @@ async def sync_data(
         Timestamp=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     )    
     # Trigger the lifecycle as a background task
-    background_tasks.add_task(run_incremental_mathe_pipeline, syncer)
+    background_tasks.add_task(run_bound_mathe_sync, syncer, qdrant, MATHE_PATH, binding, full=False)
     
     return {
         "message": "Incremental sync and recommendation update initiated.",
@@ -321,6 +319,7 @@ async def rebuild_catalog(
     background_tasks: BackgroundTasks,
     claims: dict = Depends(security.require_role(["dg_admin", "dg_dataset-curator", "dg_system"])),
     token: str = Depends(security.oauth2_scheme),
+    sources: MatheDatasetSources | None = Body(default=None),
 ):
     """
     Triggers a full rebuild: sync, re-OCR of every document, transcription of
@@ -329,6 +328,10 @@ async def rebuild_catalog(
     Uses BackgroundTasks so the API returns immediately.
     """
     claims = claims if isinstance(claims, dict) else {}
+    if sources is not None and not security.has_privileged_read_role(claims):
+        raise HTTPException(status_code=403, detail="Only administrators and system clients can register MathE sources.")
+    qdrant = get_qdrant_client()
+    binding = await run_in_threadpool(prepare_mathe_sync, qdrant, MATHE_PATH, sources, token)
     user_subject = claims.get("sub")
     accounting_logger.info(
         "Full Catalog Rebuild Triggered",
@@ -338,7 +341,7 @@ async def rebuild_catalog(
         Timestamp=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     )    
     # Trigger the lifecycle as a background task
-    background_tasks.add_task(run_full_mathe_pipeline, syncer)
+    background_tasks.add_task(run_bound_mathe_sync, syncer, qdrant, MATHE_PATH, binding, full=True)
     
     return {
         "message": "Full catalog rebuild from scratch initiated.",

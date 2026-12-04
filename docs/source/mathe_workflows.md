@@ -128,6 +128,28 @@ POST /dataset-recsys/mathe/sync
 POST /dataset-recsys/mathe/sync/rebuild
 ```
 
+An admin or system client registers the catalog by supplying
+`document_dataset_id` and `relational_dataset_id` in the first rebuild request.
+Use the canonical IDs from onboarding. MoMa can have multiple records that
+reference the same database tables, so the operator must choose the canonical
+record. The service validates the document archive against the mounted source
+and verifies that the relational profile describes the mirror's material and
+question tables. For the initial rebuild, the video registry lookup must
+succeed so cached SQLite records cannot substitute for registry discovery.
+
+The service records the binding in the Qdrant material collection's metadata
+after the rebuild succeeds. Collection metadata requires Qdrant server 1.16.0
+or later. Use one active MathE sync worker for the shared index. When upgrading an
+existing index, complete initial registration before enabling user traffic.
+Browse checks use the bound relational ID for videos and both IDs for documents
+and combined status. Rebuilds and incremental syncs reuse the same binding.
+If `MATHE_PATH` or the mirror database location changes, the stored binding no
+longer matches. Sync returns `503`, as do reads by users with browse grants.
+Users without browse grants receive `403`; admin and system reads bypass the
+binding check. Stop user traffic and retire any workers using the previous
+source locations before re-registering. An admin or system client re-registers
+by sending the source IDs again to `POST /sync/rebuild`.
+
 `/sync` runs the incremental pipeline. After discovery and OCR it compares the
 completed catalog with the stored `mathe_documents` and `mathe_videos`
 collections: new materials are embedded and linked to the other materials of

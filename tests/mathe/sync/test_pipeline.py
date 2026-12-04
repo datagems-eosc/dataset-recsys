@@ -693,14 +693,14 @@ def test_incremental_pipeline_does_not_reembed_a_stored_material(
 # /sync schedules the incremental pipeline and /sync/rebuild the full one,
 # each as a background task.
 @pytest.mark.parametrize(
-    ("endpoint_name", "pipeline_name"),
+    ("endpoint_name", "full"),
     [
-        ("sync_data", "run_incremental_mathe_pipeline"),
-        ("rebuild_catalog", "run_full_mathe_pipeline"),
+        ("sync_data", False),
+        ("rebuild_catalog", True),
     ],
 )
 def test_sync_endpoints_schedule_their_mathe_pipeline(
-    endpoint_name, pipeline_name, monkeypatch
+    endpoint_name, full, monkeypatch, mathe_test_sources
 ):
 
     fake_logger = types.SimpleNamespace(
@@ -715,13 +715,18 @@ def test_sync_endpoints_schedule_their_mathe_pipeline(
         types.SimpleNamespace(get_logger=lambda *args, **kwargs: fake_logger),
     )
 
+    qdrant = object()
+    monkeypatch.setattr(mathe, "get_qdrant_client", lambda: qdrant)
+    monkeypatch.setattr(mathe, "prepare_mathe_sync", lambda *_: mathe_test_sources)
     background_tasks = BackgroundTasks()
-    response = asyncio.run(getattr(mathe, endpoint_name)(background_tasks))
+    kwargs = {"sources": None} if full else {}
+    response = asyncio.run(getattr(mathe, endpoint_name)(background_tasks, **kwargs))
 
     assert response["status"] == "Accepted"
     assert len(background_tasks.tasks) == 1
-    assert background_tasks.tasks[0].func is getattr(mathe, pipeline_name)
-    assert background_tasks.tasks[0].args == (mathe.syncer,)
+    assert background_tasks.tasks[0].func is mathe.run_bound_mathe_sync
+    assert background_tasks.tasks[0].args == (mathe.syncer, qdrant, mathe.MATHE_PATH, mathe_test_sources)
+    assert background_tasks.tasks[0].kwargs == {"full": full}
 
 
 def test_sync_routes_are_registered():
@@ -734,14 +739,14 @@ def test_sync_routes_are_registered():
     )
 
 
-def test_document_recommend_endpoint_uses_curricular_pool_ranker(monkeypatch):
+def test_document_recommend_endpoint_uses_curricular_pool_ranker(monkeypatch, mathe_test_sources):
     calls = {}
     fake_mathe_client = object()
     fake_qdrant_client = object()
 
     async def fake_authorized_entity_ids(claims, token):
         calls["token"] = token
-        return {mathe.MATHE_DATASET_ID: "dg_ds-browse"}
+        return {ds_id: "dg_ds-browse" for ds_id in mathe_test_sources.browse_ids(videos_only=False)}
 
     def fake_recommend_from_curricular_pool(**kwargs):
         calls["recommender"] = kwargs

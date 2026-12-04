@@ -87,6 +87,24 @@ class MomaDataset:
         data = self._moma_get(params={"properties": ["name"]})
         return [x["nodes"][0]["id"] for x in data["datasets"]]
 
+    def get_dataset_graph(self, dataset_id: str) -> list[dict]:
+        """Return the dataset graph's nodes, including its exact dataset root."""
+        endpoint = f"{get_dmm_base_url()}/api/v1/dataset/get/{dataset_id}"
+        data = self._moma_get(endpoint=endpoint)
+        graph = data.get("dataset") if isinstance(data, dict) else None
+        nodes = graph.get("nodes") if isinstance(graph, dict) else None
+        if not isinstance(nodes, list) or not all(
+            isinstance(node, dict)
+            and isinstance(node.get("labels"), list)
+            and isinstance(node.get("properties"), dict)
+            for node in nodes
+        ):
+            raise UpstreamServiceError.invalid_response("MoMa", "MOMA_INVALID_RESPONSE")
+        roots = [node for node in nodes if node.get("id") == dataset_id and "sc:Dataset" in node["labels"]]
+        if len(roots) != 1:
+            raise UpstreamServiceError.invalid_response("MoMa", "MOMA_INVALID_RESPONSE")
+        return nodes
+
     def to_dataset_profile(self) -> DatasetProfile:
         """
         Converts the raw metadata fetched from DataGEMS/MOMA 

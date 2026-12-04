@@ -1,33 +1,40 @@
 """Authorization rules from the DataGEMS authorization QA (issue #21).
 
 Each endpoint is exercised with an admin, a system client, a curator, a user
-with a browse grant on the MathE dataset and a user without one.
+with and without grants on the MathE source datasets.
 """
 
 import pytest
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
+from dataset_recsys.api.error_handlers import register_error_handlers
 from dataset_recsys.api.routes import health, mathe
 from dataset_recsys.api.security import security
 
 CALLERS = {
-    "admin": (["dg_admin"], {}),
-    "system": (["dg_system"], {}),
-    "curator": (["dg_dataset-curator"], {}),
-    "user_with_grant": (["dg_user"], {mathe.MATHE_DATASET_ID: "dg_ds-browse"}),
-    "user_without_grant": (["dg_user"], {}),
-    "legacy_user_role": (["user"], {mathe.MATHE_DATASET_ID: "dg_ds-browse"}),
+    "admin": (["dg_admin"], None),
+    "system": (["dg_system"], None),
+    "curator": (["dg_dataset-curator"], None),
+    "user_with_grant": (["dg_user"], "both"),
+    "user_with_relational_grant": (["dg_user"], "relational"),
+    "user_with_document_grant": (["dg_user"], "document"),
+    "user_without_grant": (["dg_user"], None),
+    "legacy_user_role": (["user"], "both"),
 }
 
 
 @pytest.fixture
-def api(monkeypatch):
+def api(monkeypatch, mathe_test_sources):
     app = FastAPI()
     app.include_router(health.router)
     app.include_router(mathe.router)
+    register_error_handlers(app)
     state = {"claims": None, "grants": {}, "background": []}
-    app.dependency_overrides[security.get_current_user_claims] = lambda: state["claims"]
+    def claims(token: str = Depends(security.oauth2_scheme)):
+        return state["claims"]
+
+    app.dependency_overrides[security.get_current_user_claims] = claims
 
     async def grants(claims, token):
         return None if security.has_privileged_read_role(claims) else state["grants"]
@@ -53,13 +60,28 @@ def api(monkeypatch):
     monkeypatch.setattr(security, "get_authorized_entity_ids", grants)
     monkeypatch.setattr(health, "get_qdrant_client", lambda: Storage())
     monkeypatch.setattr(mathe, "syncer", Syncer())
-    monkeypatch.setattr(mathe, "run_incremental_mathe_pipeline", lambda s: state["background"].append("sync"))
-    monkeypatch.setattr(mathe, "run_full_mathe_pipeline", lambda s: state["background"].append("rebuild"))
+    monkeypatch.setattr(mathe, "get_qdrant_client", lambda: Storage())
+    monkeypatch.setattr(mathe, "prepare_mathe_sync", lambda *_: mathe_test_sources)
+    monkeypatch.setattr(
+        mathe, "run_bound_mathe_sync",
+        lambda *args, full: state["background"].append("rebuild" if full else "sync"),
+    )
+    monkeypatch.setattr(mathe, "get_mathe_client", lambda: object())
+    monkeypatch.setattr(mathe, "recommend_videos_for_question", lambda **kwargs: ["1"])
+    monkeypatch.setattr(mathe, "recommend_from_curricular_pool", lambda **kwargs: ["2"])
+    monkeypatch.setenv("MATHE_PRECOMPUTED_RANKINGS", "false")
 
     def as_caller(name):
         roles, caller_grants = CALLERS[name]
         state["claims"] = {"sub": name, "realm_access": {"roles": roles}}
-        state["grants"] = caller_grants
+        state["grants"] = {
+            str(dataset_id): "dg_ds-browse"
+            for kind, dataset_id in (
+                ("document", mathe_test_sources.document_dataset_id),
+                ("relational", mathe_test_sources.relational_dataset_id),
+            )
+            if caller_grants in {"both", kind}
+        }
 
     return TestClient(app, raise_server_exceptions=False), state, as_caller
 
@@ -130,6 +152,8 @@ def test_mathe_processing_needs_admin_system_or_curator(api, path, job, caller, 
         ("admin", 200),
         ("system", 200),
         ("user_with_grant", 200),
+        ("user_with_relational_grant", 403),
+        ("user_with_document_grant", 403),
         ("user_without_grant", 403),
         ("curator", 403),
         ("legacy_user_role", 403),
@@ -143,17 +167,54 @@ def test_mathe_status_requires_browse_grant(api, caller, expected):
 
 # --- MathE recommendations: the non-standard "user" role is not accepted ------
 
-@pytest.mark.parametrize("content", ["documents", "videos"])
+@pytest.mark.parametrize(
+    "caller, document_status, video_status",
+    [
+        ("admin", 200, 200),
+        ("system", 200, 200),
+        ("user_with_grant", 200, 200),
+        ("user_with_relational_grant", 403, 200),
+        ("user_with_document_grant", 403, 403),
+        ("user_without_grant", 403, 403),
+        ("curator", 403, 403),
+        ("legacy_user_role", 403, 403),
+        (None, 401, 401),
+    ],
+)
+def test_mathe_recommendations_require_grants_for_their_sources(api, caller, document_status, video_status):
+    client, _, as_caller = api
+    if caller:
+        as_caller(caller)
+    for content, expected in (("documents", document_status), ("videos", video_status)):
+        response = client.post(
+            f"/dataset-recsys/mathe/recommend/{content}",
+            headers=HEADERS if caller else {},
+            json={"question_id": "1", "question": "What is a derivative?", "n": 1},
+        )
+        assert response.status_code == expected
+
+
+def test_curator_cannot_choose_catalog_sources(api, mathe_test_sources):
+    client, state, as_caller = api
+    as_caller("curator")
+    response = client.post(
+        "/dataset-recsys/mathe/sync/rebuild", headers=HEADERS,
+        json=mathe_test_sources.model_dump(mode="json"),
+    )
+    assert response.status_code == 403
+    assert state["background"] == []
+
+
 @pytest.mark.parametrize(
     "caller, expected",
-    [("user_without_grant", 403), ("curator", 403), ("legacy_user_role", 403)],
+    [("user_with_grant", 503), ("user_without_grant", 403), ("admin", 200), ("system", 200)],
 )
-def test_mathe_recommendations_reject_callers_without_access(api, content, caller, expected):
+def test_unbound_catalog_respects_role_and_grants(api, monkeypatch, caller, expected):
     client, _, as_caller = api
     as_caller(caller)
+    monkeypatch.setattr(mathe, "read_mathe_catalog_sources", lambda *_: None)
     response = client.post(
-        f"/dataset-recsys/mathe/recommend/{content}",
-        headers=HEADERS,
-        json={"question_id": "1", "question": "What is a derivative?", "n": 1},
+        "/dataset-recsys/mathe/recommend/videos", headers=HEADERS,
+        json={"question_id": "1", "question": "What is a derivative?"},
     )
     assert response.status_code == expected

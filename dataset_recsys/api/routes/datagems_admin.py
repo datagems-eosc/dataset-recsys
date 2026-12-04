@@ -1,9 +1,9 @@
 import time
 from datetime import datetime, timezone
 from typing import List
-
+import threading
 import structlog
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status, BackgroundTasks
 
 from dataset_recsys.api.api_docs_loader import DOCS_ERROR_EXAMPLES_PATH, load_json_file
 from dataset_recsys.api.security import security
@@ -19,8 +19,147 @@ router = APIRouter(prefix="/dataset-recsys", tags=["DataGEMS Dataset Management"
 qdrant_client = QdrantStorageClient()
 
 DEFAULT_APPLICATION = "ds2ds"
+_IN_FLIGHT: set[str] = set()   # per-process guard against duplicate adds
+_JOBS: dict[str, dict] = {}
+_JOBS_LOCK = threading.Lock()
+_MAX_JOBS = 500   # keeps memory bounded; oldest finished jobs are dropped first
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+def _claim_job(entity_id: str) -> bool:
+    """Registers a running job. Returns False if one is already running for this ID."""
+    with _JOBS_LOCK:
+        job = _JOBS.get(entity_id)
+        if job and job["state"] == "running":
+            return False
+        _JOBS[entity_id] = {"state": "running", "started_at": _now(), "_t0": time.time()}
+        if len(_JOBS) > _MAX_JOBS:
+            finished = sorted(
+                (k for k, v in _JOBS.items() if v["state"] != "running"),
+                key=lambda k: _JOBS[k]["started_at"],
+            )
+            for k in finished[: len(_JOBS) - _MAX_JOBS]:
+                del _JOBS[k]
+        return True
+
+def _drop_job(entity_id: str) -> None:
+    """Removes a job that never got started (e.g. the MoMa fetch failed)."""
+    with _JOBS_LOCK:
+        _JOBS.pop(entity_id, None)
+
+def _finish_job(entity_id: str, state: str, error: str | None = None) -> None:
+    with _JOBS_LOCK:
+        job = _JOBS.get(entity_id)
+        if job is None:
+            return
+        job["state"] = state
+        job["finished_at"] = _now()
+        job["seconds"] = round(time.time() - job["_t0"], 2)
+        if error:
+            job["error"] = error
 
 errors_data = load_json_file(DOCS_ERROR_EXAMPLES_PATH)
+
+def _run_add(profile, entity_id: str, user_subject: str) -> None:
+    """Heavy part of the add: LLM enrichment, embedding, Qdrant writes, fan-out.
+    Runs after the 202 response has been sent, in FastAPI's threadpool."""
+    log = logger.bind(item_id=entity_id, UserId=user_subject)
+    t0 = time.time()
+    log.info("add_dataset_background_started")
+    try:
+        was_added = process_incremental_update(
+            profile,
+            application=DEFAULT_APPLICATION,
+            qdrant_client=qdrant_client,
+        )
+        _finish_job(entity_id, "succeeded" if was_added else "already_indexed")        
+        log.info(
+            "add_dataset_background_finished",
+            added=was_added,
+            seconds=round(time.time() - t0, 2),
+        )
+        accounting_logger.info(
+            "Dataset Addition Processed",
+            UserId=user_subject,
+            Action="add_dataset",
+            DatasetId=entity_id,
+            Timestamp=datetime.now(timezone.utc).isoformat(),
+        )
+    except Exception as e:
+        _finish_job(entity_id, "failed", error=type(e).__name__)        
+        log.error(
+            "add_dataset_background_failed",
+            seconds=round(time.time() - t0, 2),
+            exc_info=True,
+        )
+
+@router.get(
+    "/dataset/status",
+    summary="Check the status of a dataset addition",
+    description="""
+Reports the state of a dataset addition started with `/dataset/add`.
+
+States: `running`, `succeeded`, `already_indexed`, `failed`, `indexed` (present in the recommender, no recent job known to this instance), `not_found`.
+
+Job history is kept in memory per service instance and is lost on restart. When no job is known, the endpoint falls back to checking whether the dataset exists in the index.
+    """,
+    responses={
+        200: {
+            "description": "Current status",
+            "content": {
+                "application/json": {
+                    "examples": {
+                        "Running": {"value": {"entity_id": "ds_123", "state": "running", "indexed": True, "started_at": "2026-12-04T12:47:51+00:00"}},
+                        "Succeeded": {"value": {"entity_id": "ds_123", "state": "succeeded", "indexed": True, "seconds": 94.2}},
+                        "Failed": {"value": {"entity_id": "ds_123", "state": "failed", "indexed": False, "error": "UpstreamServiceError"}},
+                        "Indexed": {"value": {"entity_id": "ds_123", "state": "indexed", "indexed": True}},
+                        "Not Found": {"value": {"entity_id": "ds_123", "state": "not_found", "indexed": False}},
+                    }
+                }
+            },
+        },
+        401: {"description": "Unauthorized", "content": {"application/json": {"examples": {"Invalid Token": errors_data.get("401")}}}},
+        403: {"description": "Forbidden", "content": {"application/json": {"examples": {"Access Denied": errors_data.get("403")}}}},
+        422: {"description": "Validation Error", "content": {"application/json": {"examples": {"Missing Entity ID": errors_data.get("422_missing_entity_id")}}}},
+        500: {"description": "Internal Server Error", "content": {"application/json": {"examples": {"System Failure": errors_data.get("500")}}}},
+    },
+)
+async def dataset_status(
+    entity_id: str = Query(..., description="The dataset identifier to check."),
+    claims: dict = Depends(security.require_role(["dg_admin", "dg_dataset-curator", "dg_system"])),
+):
+    log = logger.bind(item_id=entity_id, UserId=claims.get("sub"))
+    entity_id = entity_id.strip()
+    if not entity_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Dataset ID is required.",
+        )
+
+    try:
+        with _JOBS_LOCK:
+            job = _JOBS.get(entity_id)
+            job = {k: v for k, v in job.items() if not k.startswith("_")} if job else None
+
+        indexed = bool(await run_in_threadpool(qdrant_client.exists, entity_id))
+
+        if job:
+            # "indexed" can be true while the job is still running: the embedding is
+            # stored first and the recommendation updates follow.
+            return {"entity_id": entity_id, **job, "indexed": indexed}
+
+        return {
+            "entity_id": entity_id,
+            "state": "indexed" if indexed else "not_found",
+            "indexed": indexed,
+        }
+
+    except (HTTPException, ServiceError):
+        raise
+    except Exception as e:
+        log.error(f"Error checking status for {entity_id}: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail="Internal Server Error")
 
 @router.post(
     "/dataset/add",
@@ -95,6 +234,7 @@ The service retrieves the dataset metadata, builds its embedding, stores it in t
     },
 )
 async def add_dataset(
+    background_tasks: BackgroundTasks,
     entity_id: str = Query(..., description="The dataset identifier to add."),
     claims: dict = Depends(security.require_role(["dg_admin", "dg_dataset-curator", "dg_system"])),
     token: str = Depends(security.oauth2_scheme),
@@ -120,48 +260,47 @@ async def add_dataset(
             detail="Dataset ID is required.",
         )
 
+    claimed = False
     try:
-        # Execute blocking MoMa operations outside the event loop.
-        moma = await run_in_threadpool(
-            MomaDataset,
-            user_token=token,
-        )
+        # Claim first so a repeat request while the add is running reports
+        # "in_progress" rather than "already in the system".
+        if not _claim_job(entity_id):
+            return {
+                "status": "in_progress",
+                "message": f"Dataset {entity_id} is already being added.",
+            }
+        claimed = True
 
-        await run_in_threadpool(
-            moma.get_from_external,
-            entity_id,
-        )
-
-        profile = await run_in_threadpool(
-            moma.to_dataset_profile,
-        )
-
-        was_added = await run_in_threadpool(
-            process_incremental_update,
-            profile,
-            application=DEFAULT_APPLICATION,
-            qdrant_client=qdrant_client,
-        )
-
-        if not was_added:
+        if await run_in_threadpool(qdrant_client.exists, entity_id):
             return {
                 "status": "ignored",
                 "message": f"Dataset {entity_id} is already in the system.",
             }
 
+        # Fast MoMa fetch stays synchronous so 404/424 still reach the caller.
+        moma = await run_in_threadpool(MomaDataset, user_token=token)
+        await run_in_threadpool(moma.get_from_external, entity_id)
+        profile = await run_in_threadpool(moma.to_dataset_profile)
+
+        background_tasks.add_task(_run_add, profile, entity_id, user_subject)
+        claimed = False   # ownership of the in-flight marker passes to _run_add
         return {
-            "status": "success",
-            "message": f"Dataset {entity_id} successfully added and recommendations updated.",
+            "status": "accepted",
+            "message": f"Dataset {entity_id} is being added.",
         }
+
     except (HTTPException, ServiceError):
         raise
     except Exception as e:
         log.error(f"Error adding dataset {entity_id}: {e}", exc_info=True)
         raise HTTPException(
-            status_code=500,
-            detail="An unexpected error occurred while adding the dataset."
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while adding the dataset.",
         )
-
+    finally:
+        if claimed:
+            _drop_job(entity_id)  # remove the in-flight marker if we never started the background task
+    
 @router.post(
     "/dataset/update_metadata",
     summary="Update dataset metadata",

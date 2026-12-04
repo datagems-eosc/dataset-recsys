@@ -121,7 +121,6 @@ if __name__ == "__main__":
     prompt_version = "catalog_summary_v1"
     embedding_model = "allenai/specter2_base"
     application = "ds2ds"
-    dataset_id = "<dataset_id>"  # Replace with a valid dataset ID for testing
     
     from dataset_recsys.ingestion.moma_dataset import MomaDataset
     moma = MomaDataset(get_access_token())

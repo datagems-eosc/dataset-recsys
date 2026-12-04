@@ -31,7 +31,9 @@ from dataset_recsys.api.security import security
 from dataset_recsys.errors import ServiceError
 
 MATHE_PATH = Path(os.getenv("MATHE_PATH", "s3/default"))
-MATHE_DATASET_ID = "9b25bc46-8bd3-4f7f-94b4-52dbc38c130f"
+# DataGEMS dataset ID of the MathE catalog, used for the per-dataset grant check.
+# Environment-specific: set per deployment.
+MATHE_DATASET_ID = os.getenv("MATHE_DATASET_ID", "").strip() or None
 SYNC_HEARTBEAT_STALE_AFTER = timedelta(minutes=30)
 syncer = MathE_Syncer(base_dir=MATHE_PATH)
 
@@ -56,6 +58,12 @@ async def require_mathe_browse_grant(claims: dict, token: str) -> None:
             dataset_id=MATHE_DATASET_ID,
         )
         return
+    if MATHE_DATASET_ID is None:
+        logger.error("MATHE_DATASET_ID is not set; cannot check MathE dataset grants")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The MathE dataset is not configured on this service.",
+        )
     if authorized_entities.get(MATHE_DATASET_ID) != "dg_ds-browse":
         logger.warning(
             "User not authorized for MathE dataset",

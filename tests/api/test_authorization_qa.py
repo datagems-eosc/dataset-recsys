@@ -5,12 +5,13 @@ with and without grants on the MathE source datasets.
 """
 
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from dataset_recsys.api.error_handlers import register_error_handlers
 from dataset_recsys.api.routes import health, mathe
-from dataset_recsys.api.security import security
+from tests.helpers.api import assert_error
+from tests.helpers.claims import claims
 
 CALLERS = {
     "admin": (["dg_admin"], None),
@@ -25,19 +26,12 @@ CALLERS = {
 
 
 @pytest.fixture
-def api(monkeypatch, mathe_test_sources):
-    app = FastAPI()
+def api(monkeypatch, fake_auth, mathe_test_sources):
+    app = fake_auth.install(FastAPI())
     app.include_router(health.router)
     app.include_router(mathe.router)
     register_error_handlers(app)
-    state = {"claims": None, "grants": {}, "background": []}
-    def claims(token: str = Depends(security.oauth2_scheme)):
-        return state["claims"]
-
-    app.dependency_overrides[security.get_current_user_claims] = claims
-
-    async def grants(claims, token):
-        return None if security.has_privileged_read_role(claims) else state["grants"]
+    state = {"background": []}
 
     class Storage:
         def get_schema_overview(self):
@@ -57,7 +51,6 @@ def api(monkeypatch, mathe_test_sources):
         def get_document_registry_gaps(self):
             return []
 
-    monkeypatch.setattr(security, "get_authorized_entity_ids", grants)
     monkeypatch.setattr(health, "get_qdrant_client", lambda: Storage())
     monkeypatch.setattr(mathe, "syncer", Syncer())
     monkeypatch.setattr(mathe, "get_qdrant_client", lambda: Storage())
@@ -73,8 +66,8 @@ def api(monkeypatch, mathe_test_sources):
 
     def as_caller(name):
         roles, caller_grants = CALLERS[name]
-        state["claims"] = {"sub": name, "realm_access": {"roles": roles}}
-        state["grants"] = {
+        fake_auth.claims = claims(*roles, sub=name)
+        fake_auth.grants = {
             str(dataset_id): "dg_ds-browse"
             for kind, dataset_id in (
                 ("document", mathe_test_sources.document_dataset_id),
@@ -112,7 +105,8 @@ def test_debug_schema_requires_a_token(api):
     assert status_of(client, "GET", "/dataset-recsys/debug/schema", authenticated=False) == 401
 
 
-def test_health_endpoints_stay_public(api, monkeypatch):
+@pytest.mark.parametrize("path", ["/dataset-recsys/", "/dataset-recsys/health"])
+def test_health_endpoints_stay_public(api, monkeypatch, path):
     client, _, _ = api
 
     class Healthy:
@@ -120,7 +114,22 @@ def test_health_endpoints_stay_public(api, monkeypatch):
             return True
 
     monkeypatch.setattr(health, "get_qdrant_client", lambda: Healthy())
-    assert client.get("/dataset-recsys/").status_code == 200
+    assert client.get(path).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "method, path",
+    [
+        ("POST", "/dataset-recsys/mathe/sync"),
+        ("POST", "/dataset-recsys/mathe/sync/rebuild"),
+        ("GET", "/dataset-recsys/mathe/status"),
+        ("POST", "/dataset-recsys/mathe/recommend/documents"),
+        ("POST", "/dataset-recsys/mathe/recommend/videos"),
+    ],
+)
+def test_mathe_endpoints_require_a_token(api, method, path):
+    client, _, _ = api
+    assert_error(client.request(method, path), 401)
 
 
 # --- MathE sync and rebuild: processing roles only ---------------------------

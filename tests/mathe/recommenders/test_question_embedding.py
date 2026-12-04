@@ -2,7 +2,7 @@ from pytest import approx
 
 from dataset_recsys.mathe_recommenders import question_embedding
 
-from fakes import FakeQdrantStorageClient, fake_mathe_client
+from tests.helpers.fakes import FakeQdrantStorageClient, fake_mathe_client
 
 
 def test_recommend_from_question_embedding_queries_mathe_vector_table(

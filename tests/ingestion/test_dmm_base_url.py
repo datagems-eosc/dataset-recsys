@@ -4,19 +4,7 @@ import pytest
 
 from dataset_recsys.ingestion import fetch_gems_datasets, moma_dataset
 from dataset_recsys.ingestion.moma_dataset import MomaDataset
-
-
-class FakeResponse:
-    status_code = 200
-
-    def __init__(self, payload):
-        self._payload = payload
-
-    def raise_for_status(self):
-        pass
-
-    def json(self):
-        return self._payload
+from tests.helpers.fakes import FakeResponse
 
 
 @pytest.fixture

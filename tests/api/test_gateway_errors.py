@@ -7,8 +7,8 @@ import pytest
 
 from dataset_recsys.api.security import security
 from dataset_recsys.errors import UpstreamServiceError
+from tests.helpers.claims import USER
 
-USER = {"sub": "user", "realm_access": {"roles": ["dg_user"]}}
 
 
 def use_transport(monkeypatch, handler):

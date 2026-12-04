@@ -7,8 +7,8 @@ from dataset_recsys.api import main
 from dataset_recsys.api.routes import datagems_admin
 from dataset_recsys.api.security import security
 from dataset_recsys.workflows import dataset_removal
+from tests.helpers.claims import ADMIN
 
-ADMIN = {"sub": "admin", "realm_access": {"roles": ["dg_admin"]}}
 URL = "/dataset-recsys/dataset/update_metadata"
 
 
@@ -72,5 +72,14 @@ def test_update_is_refused_while_an_add_is_running(setup):
     client, calls, _ = setup
     assert datagems_admin._claim_job("ds_1")
     r = client.post(URL, params={"entity_id": "ds_1"}, headers={"Authorization": "Bearer t"})
+    assert r.json()["status"] == "in_progress"
+    assert calls == []
+
+
+def test_second_add_is_refused_while_the_first_is_running(setup):
+    client, calls, _ = setup
+    assert datagems_admin._claim_job("ds_1")
+    r = client.post("/dataset-recsys/dataset/add", params={"entity_id": "ds_1"}, headers={"Authorization": "Bearer t"})
+    assert r.status_code == 200
     assert r.json()["status"] == "in_progress"
     assert calls == []

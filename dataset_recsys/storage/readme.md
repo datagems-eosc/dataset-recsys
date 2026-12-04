@@ -124,7 +124,7 @@ It connects to the Qdrant instance given by `QDRANT_HOST` and `QDRANT_PORT`.
 
 ### Tests
 
-`tests/clients/test_qdrant_client.py` runs the client against Qdrant's
+`tests/storage/test_qdrant_client.py` runs the client against Qdrant's
 in-memory mode, so it needs no server.
 
 ## MathE mirror database (PostgreSQL)

@@ -7,7 +7,7 @@ from dataset_recsys.mathe_recommenders.video_pool_ranker import (
     score_video_pool_candidates,
 )
 
-from fakes import FakeQdrantStorageClient, fake_mathe_client
+from tests.helpers.fakes import FakeQdrantStorageClient, fake_mathe_client
 
 
 def _mathe_client(videos, question_keywords=None):

@@ -3,18 +3,12 @@
 
 import numpy as np
 import pytest
-from qdrant_client import QdrantClient
 
 from dataset_recsys import embeddings
 from dataset_recsys.ingestion.fetch_gems_datasets import DatasetProfile
 from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 from dataset_recsys.utils import scayle
 from dataset_recsys.workflows import incremental_update
-
-
-@pytest.fixture
-def qdrant():
-    return QdrantStorageClient(client=QdrantClient(":memory:"))
 
 
 @pytest.fixture

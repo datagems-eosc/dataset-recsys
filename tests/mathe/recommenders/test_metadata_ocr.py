@@ -4,7 +4,7 @@ from dataset_recsys.mathe_recommenders.metadata_ocr import (
     recommend_document_seeds_for_question,
 )
 
-from fakes import FakeQdrantStorageClient, fake_mathe_client
+from tests.helpers.fakes import FakeQdrantStorageClient, fake_mathe_client
 
 def test_recommend_document_seeds_for_question_scores_and_limits_candidates():
     mathe_client = fake_mathe_client()

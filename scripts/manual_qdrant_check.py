@@ -1,9 +1,9 @@
 """Manual smoke check against a running Qdrant instance.
 
-Not collected by pytest (the file name does not start with ``test_``).
+Not a test: it needs a running Qdrant server.
 Run it by hand after port-forwarding Qdrant:
 
-    python tests/manual_qdrant_check.py
+    python scripts/manual_qdrant_check.py
 """
 from qdrant_client import QdrantClient, models
 

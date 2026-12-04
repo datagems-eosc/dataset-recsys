@@ -10,11 +10,12 @@ from dataset_recsys.api.security import security
 from dataset_recsys.errors import UpstreamServiceError, causes_from_upstream
 from dataset_recsys.ingestion import moma_dataset
 from dataset_recsys.utils import scayle
+from tests.helpers.api import ERROR_KEYS
+from tests.helpers.api import assert_error as check_error
+from tests.helpers.claims import ADMIN, USER
+from tests.helpers.fakes import FakeResponse
 
-ADMIN = {"sub": "admin", "realm_access": {"roles": ["dg_admin"]}}
-USER = {"sub": "user", "realm_access": {"roles": ["dg_user"]}}
 HEADERS = {"Authorization": "Bearer test-token", "x-tracking-correlation": "corr-123"}
-ERROR_KEYS = {"source", "code", "visibility", "message", "correlationId"}
 
 
 @pytest.fixture
@@ -29,15 +30,7 @@ def client(monkeypatch):
 
 
 def assert_error(response, status, code, visibility):
-    assert response.status_code == status
-    body = response.json()
-    assert ERROR_KEYS <= body.keys()
-    assert body["source"] == "dataset-recsys"
-    assert body["code"] == code
-    assert body["visibility"] == visibility
-    assert body["correlationId"] == "corr-123"
-    assert response.headers["x-tracking-correlation"] == "corr-123"
-    return body
+    return check_error(response, status, code, visibility, correlation_id="corr-123")
 
 
 # --- Framework errors --------------------------------------------------------
@@ -131,18 +124,6 @@ def test_unhandled_exception_outside_endpoint_handlers(client, monkeypatch):
 
 # --- Errors of called services -----------------------------------------------
 
-class FakeResponse:
-    def __init__(self, status_code, body):
-        self.status_code = status_code
-        self._body = body
-        self.text = str(body)
-
-    def json(self):
-        if isinstance(self._body, (dict, list)):
-            return self._body
-        raise ValueError("not json")
-
-
 MOMA_ERROR = {
     "source": "moma",
     "code": "STORE_DOWN",
@@ -158,7 +139,7 @@ def add_dataset(c):
 
 def test_moma_error_object_is_forwarded_in_causes(client, monkeypatch):
     c, _ = client
-    monkeypatch.setattr(moma_dataset.requests, "get", lambda *a, **k: FakeResponse(500, MOMA_ERROR))
+    monkeypatch.setattr(moma_dataset.requests, "get", lambda *a, **k: FakeResponse(status_code=500, body=MOMA_ERROR))
     body = assert_error(add_dataset(c), 424, "MOMA_ERROR", "system")
     assert body["context"] == {"service": "MoMa", "statusCode": 500}
     own = {k: v for k, v in MOMA_ERROR.items() if k != "causes"}
@@ -167,7 +148,7 @@ def test_moma_error_object_is_forwarded_in_causes(client, monkeypatch):
 
 def test_moma_body_that_is_not_an_error_object_is_not_copied(client, monkeypatch):
     c, _ = client
-    monkeypatch.setattr(moma_dataset.requests, "get", lambda *a, **k: FakeResponse(502, "<html>bad gateway at 10.0.0.5</html>"))
+    monkeypatch.setattr(moma_dataset.requests, "get", lambda *a, **k: FakeResponse(status_code=502, body="<html>bad gateway at 10.0.0.5</html>"))
     response = add_dataset(c)
     body = assert_error(response, 424, "MOMA_ERROR", "system")
     assert "causes" not in body
@@ -188,7 +169,7 @@ def test_moma_unreachable(client, monkeypatch):
 
 def test_dataset_unknown_to_moma(client, monkeypatch):
     c, _ = client
-    monkeypatch.setattr(moma_dataset.requests, "get", lambda *a, **k: FakeResponse(200, {"datasets": []}))
+    monkeypatch.setattr(moma_dataset.requests, "get", lambda *a, **k: FakeResponse(status_code=200, body={"datasets": []}))
     assert_error(add_dataset(c), 404, "DATASET_NOT_FOUND", "user")
 
 
@@ -217,7 +198,7 @@ def test_scayle_login_failure_marks_add_job_failed_and_keeps_scayle_reason_in_lo
     monkeypatch.setattr(scayle, "SCAYLE_USERNAME", "svc")
     monkeypatch.setattr(scayle, "SCAYLE_PASSWORD", "pw")
     monkeypatch.setattr(
-        scayle.requests, "post", lambda *a, **k: FakeResponse(400, {"detail": "LDAP authentication failed."})
+        scayle.requests, "post", lambda *a, **k: FakeResponse(status_code=400, body={"detail": "LDAP authentication failed."})
     )
 
     # The add runs in the background (202-style "accepted"); a SCAYLE failure
@@ -267,6 +248,6 @@ def test_swagger_error_examples_use_the_common_format():
     from pathlib import Path
 
     for name in ("error_examples.json", "ap_error_examples.json"):
-        examples = json.loads(Path("dataset_recsys/api/api_docs", name).read_text())
+        examples = json.loads((Path(main.__file__).parent / "api_docs" / name).read_text())
         for example in examples.values():
             assert ERROR_KEYS <= example["value"].keys(), (name, example["summary"])

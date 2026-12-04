@@ -15,6 +15,7 @@ class QdrantStorageClient:
     COLLECTION_DATASET = "dataset_embeddings"
     COLLECTION_MATHE = "mathe_embeddings"
     MATHE_QUESTION_RANKINGS = "mathe_question_rankings"
+    MATHE_SOURCE_BINDING = "mathe_source_binding"
     SCROLL_PAGE_SIZE = 1000
 
     def __init__(
@@ -77,6 +78,20 @@ class QdrantStorageClient:
             ],
         )
         return points[0].payload if points else None
+
+    def get_mathe_source_binding(self) -> Any:
+        """Read source provenance from the published material collection."""
+        if not self.client.collection_exists(self.COLLECTION_MATHE):
+            return None
+        config = self.client.get_collection(self.COLLECTION_MATHE).config
+        return (config.metadata or {}).get(self.MATHE_SOURCE_BINDING)
+
+    def publish_mathe_source_binding(self, binding: dict[str, str]) -> None:
+        """Persist the verified binding and confirm the server stored it."""
+        if not self.client.update_collection(
+            self.COLLECTION_MATHE, metadata={self.MATHE_SOURCE_BINDING: binding}
+        ) or self.get_mathe_source_binding() != binding:
+            raise RuntimeError("Qdrant did not persist the MathE source binding")
 
     def _resolve_collection(self, application: str, explicit_collection: Optional[str] = None) -> str:
         """Route MathE applications to COLLECTION_MATHE by default if unspecified."""

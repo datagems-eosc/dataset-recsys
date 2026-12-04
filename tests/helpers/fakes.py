@@ -125,3 +125,24 @@ class FakeQdrantStorageClient:
                 application, entity_id, limit, collection_name
             )
         ]
+
+
+class FakeResponse:
+    """A stand-in for a ``requests`` response.
+
+    ``json()`` raises ``ValueError`` like requests does when the body is not JSON.
+    """
+
+    def __init__(self, body=None, status_code=200):
+        self.status_code = status_code
+        self._body = body
+        self.text = str(body)
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+    def json(self):
+        if isinstance(self._body, (dict, list)):
+            return self._body
+        raise ValueError("not json")

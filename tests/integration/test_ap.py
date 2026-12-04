@@ -1,12 +1,12 @@
 """Integration test of the Analytical Pattern flow against a running test app.
 
-It needs the local test app from tests/internal_ap_flow.py (and the Qdrant it
+It needs the local test app from tests/integration/internal_ap_flow.py (and the Qdrant it
 reads from) to be running:
 
-    uvicorn internal_ap_flow:app --app-dir tests
+    uvicorn internal_ap_flow:app --app-dir tests/integration
 
-When that app is not reachable the test is skipped, so the unit test run does
-not depend on it.
+It is marked ``integration``, so the default run leaves it out. Run it with
+``pytest -m integration`` once the app is up; it fails if the app is not reachable.
 """
 import json
 from pathlib import Path
@@ -14,6 +14,8 @@ from typing import Dict
 
 import httpx
 import pytest
+
+pytestmark = pytest.mark.integration
 
 BASE_URL = "http://127.0.0.1:8000"
 # Resolved next to this file, so the test can be run from any folder.
@@ -43,9 +45,9 @@ def test_recommendation_ap_flow(sample_ap_request):
         try:
             response = client.post("/test/recommend/ap", json=sample_ap_request)
         except httpx.TransportError as error:
-            pytest.skip(
+            pytest.fail(
                 f"The AP test app is not reachable at {BASE_URL} ({error}); "
-                "start it with: uvicorn internal_ap_flow:app --app-dir tests"
+                "start it with: uvicorn internal_ap_flow:app --app-dir tests/integration"
             )
 
         # Check HTTP status

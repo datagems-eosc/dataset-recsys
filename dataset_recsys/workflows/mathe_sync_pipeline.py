@@ -264,7 +264,12 @@ def _refresh_precomputed_rankings(
         })
 
 
-def run_full_mathe_pipeline(syncer: MathE_Syncer) -> dict:
+def run_full_mathe_pipeline(
+    syncer: MathE_Syncer,
+    *,
+    qdrant_client: QdrantStorageClient | None = None,
+    require_video_registry: bool = False,
+) -> dict:
     """Full catalog rebuild pipeline from scratch (reprocesses and re-embeds everything)."""
     if getattr(syncer, "is_running", False):
         logger.warning("MathE refresh pipeline is already running")
@@ -294,7 +299,10 @@ def run_full_mathe_pipeline(syncer: MathE_Syncer) -> dict:
         logger.info("Requeued %d documents for OCR re-run", requeued)
 
         logger.info("Reconciling MathE document and video sources")
-        syncer.reconcile_sources()
+        if require_video_registry:
+            syncer.reconcile_sources(require_video_registry=True)
+        else:
+            syncer.reconcile_sources()
         _save_sync_status(syncer, last_sync_heartbeat_at=_utc_now())
 
         logger.info("Processing pending MathE documents and videos")
@@ -305,7 +313,7 @@ def run_full_mathe_pipeline(syncer: MathE_Syncer) -> dict:
         materials = _get_completed_materials(syncer)
         logger.info("Loaded %d completed materials from SQLite", len(materials))
 
-        qdrant_client = _build_qdrant_client()
+        qdrant_client = qdrant_client or _build_qdrant_client()
         embeddings_created = 0
         embeddings = np.empty((0, 0), dtype=float)
 
@@ -428,7 +436,9 @@ def run_full_mathe_pipeline(syncer: MathE_Syncer) -> dict:
         syncer.is_running = False
 
 
-def run_incremental_mathe_pipeline(syncer: MathE_Syncer) -> dict:
+def run_incremental_mathe_pipeline(
+    syncer: MathE_Syncer, *, qdrant_client: QdrantStorageClient | None = None
+) -> dict:
     """Incremental sync of the split MathE document and video collections.
 
     Compared with what is stored in Qdrant, the completed catalog entries are
@@ -481,7 +491,7 @@ def run_incremental_mathe_pipeline(syncer: MathE_Syncer) -> dict:
         materials = _get_completed_materials(syncer)
         logger.info("Loaded %d completed materials from SQLite", len(materials))
 
-        qdrant_client = _build_qdrant_client()
+        qdrant_client = qdrant_client or _build_qdrant_client()
         collection = qdrant_client.COLLECTION_MATHE
 
         # The completed catalog entries are authoritative for the split

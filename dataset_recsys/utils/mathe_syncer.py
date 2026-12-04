@@ -306,7 +306,7 @@ class MathE_Syncer:
                 + ", ".join(missing)
             )
 
-    def reconcile_sources(self) -> None:
+    def reconcile_sources(self, *, require_video_registry: bool = False) -> None:
         """Discover current MathE sources and reconcile the local catalog."""
         if not self._base_dir.exists():
             print(f"MathE base directory does not exist: {self._base_dir}")
@@ -362,6 +362,8 @@ class MathE_Syncer:
                     e,
                 )
         except Exception as e:
+            if require_video_registry:
+                raise
             print(f"Warning: PostgreSQL lookup failed. Relying on local data cache. Exception: {e}")
             db_videos = []
         finally:

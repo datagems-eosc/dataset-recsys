@@ -2,7 +2,7 @@ from pytest import approx
 
 from dataset_recsys.mathe_recommenders import hybrid
 
-from fakes import FakeQdrantStorageClient, fake_mathe_client
+from tests.helpers.fakes import FakeQdrantStorageClient, fake_mathe_client
 
 
 def test_recommend_hybrid_candidates_merges_metadata_ocr_and_question_sources(

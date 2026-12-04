@@ -10,7 +10,7 @@ How to run locally:
    kubectl port-forward svc/qdrant -n athenarc 6333:6333
 
 2. Start this test app (not the main API):
-   QDRANT_HOST=localhost QDRANT_PORT=6333 uvicorn internal_ap_flow:app --reload --app-dir tests
+   QDRANT_HOST=localhost QDRANT_PORT=6333 uvicorn internal_ap_flow:app --reload --app-dir tests/integration
 
 3. Test the direct recommendation flow:
    curl -X POST "http://127.0.0.1:8000/test/recommend" \
@@ -20,7 +20,7 @@ How to run locally:
 4. Test the full AP flow:
    curl -X POST "http://127.0.0.1:8000/test/recommend/ap" \
      -H "Content-Type: application/json" \
-     -d @tests/ap_request.json
+     -d @tests/integration/ap_request.json
 """
 
 from typing import Dict

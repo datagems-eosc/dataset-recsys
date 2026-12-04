@@ -15,6 +15,16 @@ def _platform_material_ids(material_ids: list[Any]) -> list[int]:
     return list(dict.fromkeys(normalized_ids))
 
 
+def mathe_mirror_location() -> tuple[str, str, str, str]:
+    """Return the host, port, database and schema without opening a connection."""
+    return (
+        os.getenv("DATAGEMS_POSTGRES_HOST", "localhost"),
+        os.getenv("DATAGEMS_POSTGRES_PORT", "5432"),
+        os.getenv("DB_DS_NAME", "postgres"),
+        os.getenv("DATAGEMS_POSTGRES_SCHEMA", "public"),
+    )
+
+
 class MatheMirrorClient:
     """
     PostgreSQL client for the MatheMirror platform, providing access to 
@@ -30,14 +40,15 @@ class MatheMirrorClient:
         password: Optional[str] = None,
         schema: Optional[str] = None,
     ):
+        default_host, default_port, default_db, default_schema = mathe_mirror_location()
         self.conn = psycopg2.connect(
-            host=host or os.getenv("DATAGEMS_POSTGRES_HOST", "localhost"),
-            port=port or os.getenv("DATAGEMS_POSTGRES_PORT", "5432"),
-            dbname=dbname or os.getenv("DB_DS_NAME", "postgres"),
+            host=host or default_host,
+            port=port or default_port,
+            dbname=dbname or default_db,
             user=user or os.getenv("DB_DS_USER", "ds_writer"),
             password=password or os.getenv("DB_DS_PASSWORD", "postgres"),
         )
-        self.schema = schema or os.getenv("DATAGEMS_POSTGRES_SCHEMA", "public")
+        self.schema = schema or default_schema
         self.conn.autocommit = True
         
         with self.conn.cursor() as cur:

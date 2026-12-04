@@ -2,7 +2,7 @@
 Fetch all datasets from DataGEMS DMM API and extract the sc:Dataset nodes
 into a flat list (optionally with projection).
 
-This script calls: GET https://app.datagems.eu/dmm/api/v1/dataset/search
+This script calls: GET {DMM_BASE_URL}/api/v1/dataset/search
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ def get_access_token() -> str:
     response = requests.post(
         os.getenv("DATAGEMS_AUTH_URL"), 
         data=payload,
-        timeout=10
+        timeout=30
     )
     
     if response.status_code != 200:
@@ -87,7 +87,7 @@ def fetch_search(
     status: Optional[List[str]] = None,
     offset: int = 0,
     count: int = 100,
-    timeout: int = 30,
+    timeout: int = 90,
 ) -> Dict[str, Any]:
     """
     Calls /dataset/search and returns the complete JSON payload.

@@ -2,12 +2,10 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from qdrant_client import QdrantClient
 
 from dataset_recsys.mathe_recommenders import precomputed_rankings as rankings
 from dataset_recsys.mathe_recommenders.curricular_pool_ranker import recommend_from_curricular_pool
 from dataset_recsys.mathe_recommenders.video_pool_ranker import recommend_videos_for_question
-from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 
 
 QUESTION = "Explain the chain rule."
@@ -22,8 +20,7 @@ def test_precomputed_rankings_are_enabled_by_default(monkeypatch):
 
 
 @pytest.fixture
-def services(monkeypatch):
-    qdrant = QdrantStorageClient(client=QdrantClient(":memory:"))
+def services(monkeypatch, qdrant):
     qdrant.store_embeddings(
         application="mathe_documents",
         dataset_ids=["11"],

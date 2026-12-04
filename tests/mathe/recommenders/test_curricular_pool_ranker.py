@@ -6,7 +6,7 @@ from dataset_recsys.mathe_recommenders.curricular_pool_ranker import (
     score_curricular_pool_candidates,
 )
 
-from fakes import FakeQdrantStorageClient, fake_mathe_client
+from tests.helpers.fakes import FakeQdrantStorageClient, fake_mathe_client
 
 
 def test_rank_curricular_pool_candidates_scores_only_the_same_pool():

@@ -9,13 +9,10 @@ class Settings(BaseSettings):
     )
 
     # OIDC Authentication
-    OIDC_ISSUER_URL: str = os.getenv(
-        "OIDC_ISSUER_URL", "https://app.datagems.eu/oauth/realms/app"
-    )
+    # Environment-specific: must be set per deployment (env var or .env).
+    OIDC_ISSUER_URL: str
     OIDC_AUDIENCE: str = os.getenv("OIDC_AUDIENCE", "dataset-recsys-api")
-    GATEWAY_API_URL: str = os.getenv(
-        "GATEWAY_API_URL", "https://app.datagems.eu/gw"
-    )
+    GATEWAY_API_URL: str
 
     @property
     def OIDC_CONFIG_URL(self) -> str:

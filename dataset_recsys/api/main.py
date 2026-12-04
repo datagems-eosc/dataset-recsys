@@ -1,17 +1,8 @@
 import structlog
-from fastapi import FastAPI, HTTPException, Request, status
-from fastapi.exceptions import RequestValidationError
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
-from dataset_recsys.api.logging.exceptions import (
-    ErrorResponse,
-    FailedDependencyException,
-    FailedDependencyMessage,
-    FailedDependencyResponse,
-    ValidationErrorDetail,
-    ValidationErrorResponse,
-)
+from dataset_recsys.api.error_handlers import register_error_handlers
 from dataset_recsys.api.logging.logging_config import (
     correlation_id_middleware,
     request_response_logging_middleware,
@@ -50,49 +41,8 @@ app.include_router(health_router)
 
 
 # --- Exception Handlers ---
-@app.exception_handler(FailedDependencyException)
-async def failed_dependency_exception_handler(
-    request: Request, exc: FailedDependencyException
-):
-    response_content = FailedDependencyResponse(
-        code=104,
-        error="error communicating with underpinning service",
-        message=FailedDependencyMessage(
-            statusCode=exc.downstream_status_code,
-            source=exc.source,
-            correlationId=exc.correlation_id,
-            payload=exc.downstream_payload,
-        ),
-    )
-    return JSONResponse(
-        status_code=exc.status_code,
-        content=response_content.model_dump(exclude_none=True),
-    )
-
-
-@app.exception_handler(HTTPException)
-async def http_exception_handler(request: Request, exc: HTTPException):
-    return JSONResponse(
-        status_code=exc.status_code,
-        content=ErrorResponse(code=exc.status_code, error=exc.detail).model_dump(),
-    )
-
-
-@app.exception_handler(RequestValidationError)
-async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    details = [
-        ValidationErrorDetail(
-            Key=".".join(map(str, err.get("loc", []))), Value=[err.get("msg", "")]
-        )
-        for err in exc.errors()
-    ]
-    response_content = ValidationErrorResponse(
-        code=102, error="Validation Error", message=details
-    )
-    return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content=response_content.model_dump(),
-    )
+# Every 4XX/5XX is returned in the common DataGEMS error format.
+register_error_handlers(app)
 
 
 # ===========================
@@ -152,8 +102,8 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 # curl -X GET "http://127.0.0.1:8000/dataset-recsys/health" -v
 
 #
-# Example datagems' dataset id for testing:
-# 07382b91-5bc5-42f9-8391-33adc2460c19
+# Set DATASET_ID to the ID of any dataset onboarded in your environment:
+# DATASET_ID=<dataset id>
 #
 # To obtain a Bearer token (valid for a few minutes), run:
 # TOKEN=$(curl --location "$DATAGEMS_AUTH_URL" \
@@ -165,7 +115,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 #   --data-urlencode "scope=$DATAGEMS_SCOPE" | jq -r '.access_token')
 #
 # Then call the API with:
-# curl -X POST "http://127.0.0.1:8000/dataset-recsys/recommend?entity_id=07382b91-5bc5-42f9-8391-33adc2460c19&n=5" \
+# curl -X POST "http://127.0.0.1:8000/dataset-recsys/recommend?entity_id=$DATASET_ID&n=5" \
 #      -H "Authorization: Bearer $TOKEN"
 
 # curl -X POST "http://127.0.0.1:8000/dataset-recsys/recommend/ap" \

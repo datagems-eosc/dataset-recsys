@@ -1,6 +1,5 @@
 """Tests for adding one dataset to the DataGEMS dataset index."""
 
-import asyncio
 
 import numpy as np
 import pytest
@@ -43,12 +42,10 @@ def add_dataset(monkeypatch, qdrant):
             keywords=[],
             field_of_science=[],
         )
-        return asyncio.run(
-            incremental_update.process_incremental_update(
-                profile,
-                application="ds2ds",
-                qdrant_client=qdrant,
-            )
+        return incremental_update.process_incremental_update(
+            profile,
+            application="ds2ds",
+            qdrant_client=qdrant,
         )
 
     return add

@@ -20,6 +20,8 @@ ERROR_KEYS = {"source", "code", "visibility", "message", "correlationId"}
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("DMM_BASE_URL", "https://dmm.test")
+    # /dataset/add checks the index before calling MoMa; keep Qdrant out of these tests.
+    monkeypatch.setattr(datagems_admin.qdrant_client, "exists", lambda entity_id: False)
     state = {"claims": ADMIN}
     main.app.dependency_overrides[security.get_current_user_claims] = lambda: state["claims"]
     yield TestClient(main.app, raise_server_exceptions=False), state
@@ -190,7 +192,7 @@ def test_dataset_unknown_to_moma(client, monkeypatch):
     assert_error(add_dataset(c), 404, "DATASET_NOT_FOUND", "user")
 
 
-def test_scayle_login_failure_is_a_424_and_keeps_scayle_reason_in_logs(client, monkeypatch, caplog):
+def test_scayle_login_failure_marks_add_job_failed_and_keeps_scayle_reason_in_logs(client, monkeypatch, caplog):
     c, _ = client
 
     class Profile:
@@ -206,7 +208,7 @@ def test_scayle_login_failure_is_a_424_and_keeps_scayle_reason_in_logs(client, m
         def to_dataset_profile(self):
             return Profile()
 
-    async def add(profile, **kwargs):
+    def add(profile, **kwargs):
         return scayle.get_token(force_refresh=True)
 
     monkeypatch.setattr(datagems_admin, "MomaDataset", FakeMoma)
@@ -218,10 +220,12 @@ def test_scayle_login_failure_is_a_424_and_keeps_scayle_reason_in_logs(client, m
         scayle.requests, "post", lambda *a, **k: FakeResponse(400, {"detail": "LDAP authentication failed."})
     )
 
+    # The add runs in the background (202-style "accepted"); a SCAYLE failure
+    # shows up in /dataset/status as a failed job, not in the add response.
     response = add_dataset(c)
-    body = assert_error(response, 424, "SCAYLE_AUTH_FAILED", "system")
-    assert body["context"] == {"service": "SCAYLE", "statusCode": 400}
-    assert "scayle.internal" not in response.text
+    assert response.status_code == 200 and response.json()["status"] == "accepted"
+    status = c.post("/dataset-recsys/dataset/status", params={"entity_id": "ds_1"}, headers=HEADERS).json()
+    assert status["state"] == "failed" and status["error"] == "UpstreamServiceError"
     # SCAYLE's own reason is logged under the request's correlation ID.
     login_logs = [r.getMessage() for r in caplog.records if "SCAYLE login failed" in r.getMessage()]
     assert login_logs and "LDAP authentication failed." in login_logs[0] and "corr-123" in login_logs[0]

@@ -94,7 +94,7 @@ def _run_add(profile, entity_id: str, user_subject: str) -> None:
             exc_info=True,
         )
 
-@router.get(
+@router.post(
     "/dataset/status",
     summary="Check the status of a dataset addition",
     description="""

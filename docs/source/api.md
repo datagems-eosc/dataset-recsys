@@ -50,7 +50,7 @@ Administrative endpoints for synchronizing dataset embeddings and recommendation
 | Method | Path | Parameters / Body | Summary |
 | --- | --- | --- | --- |
 | `POST` | `/dataset-recsys/dataset/add` | Query: `entity_id` (`string`, required) | Fetches metadata from MoMa, builds embeddings, stores in Qdrant, and updates recommendations. Returns `"status": "ignored"` if already present. |
-| `POST` | `/dataset-recsys/dataset/update_metadata` | Query: `entity_id` (`string`, required) | Fetches latest MoMa metadata, removes existing entry/references, and re-indexes the dataset. Returns `404` if not currently registered. |
+| `POST` | `/dataset-recsys/dataset/update_metadata` | Query: `entity_id` (`string`, required) | Fetches latest MoMa metadata, removes existing entry/references, and re-indexes the dataset in the background (poll `/dataset/status`). Returns `404` if not currently registered, `in_progress` if an add or update for it is already running. |
 | `POST` | `/dataset-recsys/dataset/remove` | Query: `entity_id` (`string`, required) | Deletes the dataset embedding, its recommendation list, and references to it in other recommendation lists. Returns `404` if not found. |
 | `POST` | `/dataset-recsys/dataset/exist` | JSON Body: `list[str]` (e.g., `["ds_123", "ds_456"]`) | Batch check returning a `{ "<entity_id>": <bool> }` map indicating presence in Qdrant. **Exception to the roles above:** any `dg_user` may call it; for non-privileged users, IDs without a `dg_ds-browse` grant are reported as `false`. |
 

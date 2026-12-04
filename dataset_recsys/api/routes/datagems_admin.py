@@ -93,6 +93,47 @@ def _run_add(profile, entity_id: str, user_subject: str) -> None:
             exc_info=True,
         )
 
+async def _run_update(profile, entity_id: str, user_subject: str) -> None:
+    """Background part of a metadata update: remove the old entry, then re-add it."""
+    from dataset_recsys.workflows.dataset_removal import dataset_removal
+
+    log = logger.bind(item_id=entity_id, UserId=user_subject)
+    t0 = time.time()
+    log.info("update_metadata_background_started")
+    try:
+        was_removed = await dataset_removal(
+            entity_id=entity_id,
+            application=DEFAULT_APPLICATION,
+            qdrant_client=qdrant_client,
+        )
+        if not was_removed:
+            _finish_job(entity_id, "failed", error="DatasetNotFound")
+            log.warning("update_metadata_background_not_found")
+            return
+        was_added = await run_in_threadpool(
+            process_incremental_update,
+            profile,
+            application=DEFAULT_APPLICATION,
+            qdrant_client=qdrant_client,
+        )
+        if not was_added:
+            _finish_job(entity_id, "failed", error="ReAddFailed")
+            log.error("update_metadata_background_readd_failed")
+            return
+        _finish_job(entity_id, "succeeded")
+        log.info("update_metadata_background_finished", seconds=round(time.time() - t0, 2))
+        accounting_logger.info(
+            "Dataset Metadata Update Processed",
+            UserId=user_subject,
+            Action="update_dataset_metadata",
+            DatasetId=entity_id,
+            Timestamp=datetime.now(timezone.utc).isoformat(),
+        )
+    except Exception as e:
+        _finish_job(entity_id, "failed", error=type(e).__name__)
+        log.error("update_metadata_background_failed", seconds=round(time.time() - t0, 2), exc_info=True)
+
+
 @router.post(
     "/dataset/status",
     summary="Check the status of a dataset addition",
@@ -309,15 +350,19 @@ Refreshes a dataset's metadata in the DataGEMS recommender.
 The service retrieves the latest dataset metadata from MoMa,
 removes the existing dataset entry and its recommendation references,
 and re-adds it using the updated metadata.
+
+The MoMa lookup runs during the request, so 404 and 424 errors are returned directly.
+The removal and re-add run in the background: poll `/dataset/status` until the state is
+`succeeded` or `failed`.
     """,
     responses={
         200: {
-            "description": "Dataset metadata updated successfully",
+            "description": "Update accepted; poll /dataset/status for the result",
             "content": {
                 "application/json": {
-                    "example": {
-                        "status": "success",
-                        "message": "Dataset ds_123 metadata successfully updated."
+                    "examples": {
+                        "Accepted": {"value": {"status": "accepted", "message": "Dataset ds_123 metadata is being updated."}},
+                        "In Progress": {"value": {"status": "in_progress", "message": "Dataset ds_123 is already being processed."}},
                     }
                 }
             },
@@ -342,6 +387,7 @@ and re-adds it using the updated metadata.
     },
 )
 async def update_dataset_metadata(
+    background_tasks: BackgroundTasks,
     entity_id: str = Query(
         ...,
         description="The unique identifier of the dataset to update."
@@ -371,9 +417,20 @@ async def update_dataset_metadata(
             detail="Entity ID is required."
         )
 
+    claimed = False
     try:
+        # Shares the job registry with /dataset/add, so an add and an update
+        # of the same dataset never run at the same time.
+        if not _claim_job(entity_id):
+            return {
+                "status": "in_progress",
+                "message": f"Dataset {entity_id} is already being processed.",
+            }
+        claimed = True
+
         # 1. Verify that the dataset is already registered.
-        existence = qdrant_client.check_existence_batch(
+        existence = await run_in_threadpool(
+            qdrant_client.check_existence_batch,
             DEFAULT_APPLICATION,
             [entity_id],
         )
@@ -381,48 +438,18 @@ async def update_dataset_metadata(
         if not existence.get(entity_id, False):
             raise dataset_not_found(entity_id)
 
-        # 2. Retrieve the latest metadata from MoMa before removing
-        # the existing entry.
+        # 2. Retrieve the latest metadata from MoMa before removing the
+        # existing entry. Kept synchronous so 404/424 still reach the caller.
         moma = await run_in_threadpool(MomaDataset, user_token=token)
         await run_in_threadpool(moma.get_from_external, entity_id)
         profile = await run_in_threadpool(moma.to_dataset_profile)
 
-        # 3. Remove the existing dataset and its recommendation references.
-        from dataset_recsys.workflows.dataset_removal import dataset_removal
-
-        was_removed = await dataset_removal(
-            entity_id=entity_id,
-            application=DEFAULT_APPLICATION,
-            qdrant_client=qdrant_client,
-        )
-
-        if not was_removed:
-            raise dataset_not_found(entity_id)
-
-        # 4. Re-add the dataset using its updated metadata.
-        was_added = await run_in_threadpool(
-            process_incremental_update,
-            profile,
-            application=DEFAULT_APPLICATION,
-            qdrant_client=qdrant_client,
-        )
-
-        if not was_added:
-            raise RuntimeError(
-                f"Dataset {entity_id} could not be re-added after metadata update."
-            )
-
-        accounting_logger.info(
-            "Dataset Metadata Update Processed",
-            UserId=user_subject,
-            Action="update_dataset_metadata",
-            DatasetId=entity_id,
-            Timestamp=datetime.now(timezone.utc).isoformat(),
-        )
-
+        # 3-4. Remove and re-add in the background; progress via /dataset/status.
+        background_tasks.add_task(_run_update, profile, entity_id, user_subject)
+        claimed = False   # the background task now owns the job entry
         return {
-            "status": "success",
-            "message": f"Dataset {entity_id} metadata successfully updated.",
+            "status": "accepted",
+            "message": f"Dataset {entity_id} metadata is being updated.",
         }
 
     except (HTTPException, ServiceError):
@@ -436,6 +463,9 @@ async def update_dataset_metadata(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="An unexpected error occurred while updating dataset metadata."
         )
+    finally:
+        if claimed:
+            _drop_job(entity_id)
 
 @router.post(
     "/dataset/remove",

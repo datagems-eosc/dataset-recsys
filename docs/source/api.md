@@ -97,7 +97,7 @@ Liveness and readiness endpoints are public. `/debug/schema` requires a token wi
 | Method | Path | Summary |
 | --- | --- | --- |
 | `GET` | `/dataset-recsys/` | Basic liveness check (`{"status": "ok", "message": "Dataset Recommendation Service is running."}`). |
-| `GET` | `/dataset-recsys/health` | Readiness check verifying Qdrant connectivity (`200 OK` with `{"status": "ok", "qdrant": "connected"}`, or `503 Service Unavailable`). |
+| `GET` | `/dataset-recsys/health` | Readiness check verifying Qdrant connectivity (`200 OK` with `{"status": "ok", "version": "v1.0.0", "qdrant": "connected"}`, where `version` is the image's git tag, or `503 Service Unavailable`). |
 | `GET` | `/dataset-recsys/debug/schema` | Returns an overview of the Qdrant vector storage collections and schema.|
 
 ## Error Responses

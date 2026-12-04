@@ -1,3 +1,5 @@
+import os
+
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -9,6 +11,9 @@ from dataset_recsys.errors import ServiceError
 logger = structlog.get_logger(__name__)
 router = APIRouter(prefix="/dataset-recsys", tags=["Service Health"])
 qdrant_client: QdrantStorageClient | None = None
+
+# Set at image build time from the git tag (see Dockerfile and docker-publish.yml).
+SERVICE_VERSION = os.getenv("APP_VERSION", "dev")
 
 def get_qdrant_client() -> QdrantStorageClient:
     """Connect to Qdrant only when an endpoint needs it."""
@@ -38,6 +43,7 @@ async def health_check():
 
         return {
             "status": "ok",
+            "version": SERVICE_VERSION,
             "qdrant": "connected",
         }
     except (HTTPException, ServiceError):
@@ -54,7 +60,11 @@ async def health_check():
     tags=["Service Health"],
 )
 async def root():
-    return {"status": "ok", "message": "Dataset Recommendation Service is running."}
+    return {
+        "status": "ok",
+        "version": SERVICE_VERSION,
+        "message": "Dataset Recommendation Service is running.",
+    }
 
 
 @router.get(

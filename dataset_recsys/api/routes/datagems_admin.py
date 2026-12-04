@@ -400,7 +400,7 @@ async def update_dataset_metadata(
             raise dataset_not_found(entity_id)
 
         # 4. Re-add the dataset using its updated metadata.
-        was_added = run_in_threadpool(
+        was_added = await run_in_threadpool(
             process_incremental_update,
             profile,
             application=DEFAULT_APPLICATION,

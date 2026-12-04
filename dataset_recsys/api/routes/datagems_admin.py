@@ -245,9 +245,9 @@ async def update_dataset_metadata(
 
         # 2. Retrieve the latest metadata from MoMa before removing
         # the existing entry.
-        moma = MomaDataset(user_token=token)
-        moma.get_from_external(entity_id)
-        profile = moma.to_dataset_profile()
+        moma = await run_in_threadpool(MomaDataset, user_token=token)
+        await run_in_threadpool(moma.get_from_external, entity_id)
+        profile = await run_in_threadpool(moma.to_dataset_profile)
 
         # 3. Remove the existing dataset and its recommendation references.
         from dataset_recsys.workflows.dataset_removal import dataset_removal
@@ -262,7 +262,8 @@ async def update_dataset_metadata(
             raise dataset_not_found(entity_id)
 
         # 4. Re-add the dataset using its updated metadata.
-        was_added = await process_incremental_update(
+        was_added = run_in_threadpool(
+            process_incremental_update,
             profile,
             application=DEFAULT_APPLICATION,
             qdrant_client=qdrant_client,

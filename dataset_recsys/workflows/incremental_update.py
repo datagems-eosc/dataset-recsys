@@ -131,5 +131,4 @@ if __name__ == "__main__":
     qdrant_client = QdrantStorageClient(host="localhost", port=6333)
     print("Qdrant DB Connection OK:", qdrant_client.check_connection())
 
-    import asyncio
-    asyncio.run(process_incremental_update(profile, application=application, enrichment_llm=enrichment_llm, prompt_version=prompt_version, embedding_model=embedding_model, qdrant_client=qdrant_client))
+    process_incremental_update(profile, application=application, enrichment_llm=enrichment_llm, prompt_version=prompt_version, embedding_model=embedding_model, qdrant_client=qdrant_client)

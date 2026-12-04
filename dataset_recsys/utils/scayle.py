@@ -23,8 +23,9 @@ SCAYLE_PASSWORD = os.getenv("SCAYLE_PASSWORD")
 VERIFY_SSL = os.getenv("SCAYLE_VERIFY_SSL", "false").lower() in {"1", "true", "yes"}
 
 # (connect, read): fail fast if the VPN is down, allow long completions
-TIMEOUT = (10, 300)
-MAX_RETRIES = 3
+TIMEOUT = (10, 90)
+OCR_TIMEOUT = (10, 300)
+MAX_RETRIES = 2
 BACKOFF_BASE_SECONDS = 2
 
 # Model ids are case-sensitive and the deployed list changes over time.
@@ -87,7 +88,7 @@ def get_token(force_refresh: bool = False) -> str:
     return _TOKEN
 
 
-def _request(method: str, path: str, **kwargs) -> requests.Response:
+def _request(method: str, path: str, timeout=TIMEOUT, **kwargs) -> requests.Response:
     """
     Sends an authenticated request to SCAYLE.
     - Retries connection errors, timeouts and 5xx with exponential backoff.
@@ -96,9 +97,10 @@ def _request(method: str, path: str, **kwargs) -> requests.Response:
     relogged = False
     last_error: Exception | None = None
     last_response: requests.Response | None = None
+    extra_headers = kwargs.pop("headers", {})   # pop once, outside the loop
 
     for attempt in range(MAX_RETRIES + 1):
-        headers = {"Authorization": f"Bearer {get_token()}", **kwargs.pop("headers", {})}
+        headers = {"Authorization": f"Bearer {get_token()}", **extra_headers}
         try:
             r = requests.request(
                 method,
@@ -108,6 +110,10 @@ def _request(method: str, path: str, **kwargs) -> requests.Response:
                 timeout=TIMEOUT,
                 **kwargs,
             )
+        except requests.ReadTimeout as e:
+            # Server accepted the job and is slow; retrying just queues it again.
+            logger.error("SCAYLE read timeout", path=path, timeout=timeout)
+            raise UpstreamServiceError.unreachable("SCAYLE", "SCAYLE_UNAVAILABLE", timeout=True) from e
         except (requests.ConnectionError, requests.Timeout) as e:
             last_error = e
         else:
@@ -346,7 +352,7 @@ def ocr_image(image_bytes: bytes, mime: str = "image/png", llm: str = OCR_LLM,
         "max_tokens": max_tokens,
         "temperature": 0,  # deterministic transcription
     }
-    r = _request("POST", "/chat/completions", json=body, headers={"Content-Type": "application/json"})
+    r = _request("POST", "/chat/completions", json=body, timeout=OCR_TIMEOUT, headers={"Content-Type": "application/json"})
     if r.status_code != 200:
         body = response_body(r)
         logger.error("SCAYLE OCR failed", status_code=r.status_code, response=body)

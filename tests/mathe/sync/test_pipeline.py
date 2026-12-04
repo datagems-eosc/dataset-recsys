@@ -39,6 +39,10 @@ class FakeSyncer:
     def process_pending_materials(self):
         self.process_called = True
 
+    def requeue_documents_for_reprocessing(self):
+        self.requeue_called = True
+        return 0
+
     def get_sync_status(self):
         return dict(self.status)
 

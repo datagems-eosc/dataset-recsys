@@ -19,7 +19,6 @@ router = APIRouter(prefix="/dataset-recsys", tags=["DataGEMS Dataset Management"
 qdrant_client = QdrantStorageClient()
 
 DEFAULT_APPLICATION = "ds2ds"
-_IN_FLIGHT: set[str] = set()   # per-process guard against duplicate adds
 _JOBS: dict[str, dict] = {}
 _JOBS_LOCK = threading.Lock()
 _MAX_JOBS = 500   # keeps memory bounded; oldest finished jobs are dropped first

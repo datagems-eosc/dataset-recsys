@@ -107,7 +107,7 @@ def _request(method: str, path: str, timeout=TIMEOUT, **kwargs) -> requests.Resp
                 f"{SCAYLE_BASE_URL}{path}",
                 headers=headers,
                 verify=VERIFY_SSL,
-                timeout=TIMEOUT,
+                timeout=timeout,
                 **kwargs,
             )
         except requests.ReadTimeout as e:

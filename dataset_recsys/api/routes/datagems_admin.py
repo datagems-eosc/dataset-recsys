@@ -11,6 +11,7 @@ from dataset_recsys.ingestion.moma_dataset import MomaDataset
 from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 from dataset_recsys.workflows.incremental_update import process_incremental_update
 from dataset_recsys.errors import ServiceError, dataset_not_found
+from starlette.concurrency import run_in_threadpool
 
 logger = structlog.get_logger(__name__)
 accounting_logger = structlog.get_logger("accounting")
@@ -120,14 +121,26 @@ async def add_dataset(
         )
 
     try:
-        moma = MomaDataset(user_token=token)
-        moma.get_from_external(entity_id)
-        profile = moma.to_dataset_profile()
+        # Execute blocking MoMa operations outside the event loop.
+        moma = await run_in_threadpool(
+            MomaDataset,
+            user_token=token,
+        )
 
-        was_added = await process_incremental_update(
-            profile, 
-            application=DEFAULT_APPLICATION, 
-            qdrant_client=qdrant_client
+        await run_in_threadpool(
+            moma.get_from_external,
+            entity_id,
+        )
+
+        profile = await run_in_threadpool(
+            moma.to_dataset_profile,
+        )
+
+        was_added = await run_in_threadpool(
+            process_incremental_update,
+            profile,
+            application=DEFAULT_APPLICATION,
+            qdrant_client=qdrant_client,
         )
 
         if not was_added:

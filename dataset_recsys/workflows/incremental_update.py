@@ -32,7 +32,7 @@ def get_access_token() -> str:
         
     return response.json()["access_token"]
 
-async def process_incremental_update(
+def process_incremental_update(
     dataset_profile,
     application: str,
     enrichment_llm: str = DEFAULT_ENRICHMENT_LLM,

@@ -147,6 +147,6 @@ Every `4XX` and `5XX` response uses the common DataGEMS error format:
 
 ## OpenAPI Specification
 
-Generated from the running service:
+Generated from the FastAPI application at the `v1.0.0` release tag. The [OpenAPI JSON](openapi-v1.0.0.json) is also available for download.
 
-[OAD(https://app.datagems.eu/dataset-recsys/openapi.json)]
+[OAD(openapi-v1.0.0.json)]

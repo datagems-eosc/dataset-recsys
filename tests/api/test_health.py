@@ -22,6 +22,7 @@ def test_health_check_creates_clients_lazily(monkeypatch):
     assert health.qdrant_client is qdrant_client
     assert response == {
         "status": "ok",
+        "version": health.SERVICE_VERSION,
         "qdrant": "connected",
     }
 
@@ -40,3 +41,14 @@ def test_schema_endpoint_creates_qdrant_client_lazily(monkeypatch):
 
     assert health.qdrant_client is qdrant_client
     assert response == {"status": "ok", "schema": {"collections": ["ds2ds"]}}
+
+def test_health_reports_the_image_version(monkeypatch):
+    class ConnectedClient:
+        def check_connection(self):
+            return True
+
+    monkeypatch.setattr(health, "qdrant_client", ConnectedClient())
+    monkeypatch.setattr(health, "SERVICE_VERSION", "v1.0.0")
+
+    assert asyncio.run(health.health_check())["version"] == "v1.0.0"
+    assert asyncio.run(health.root())["version"] == "v1.0.0"

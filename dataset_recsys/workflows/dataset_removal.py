@@ -38,9 +38,15 @@ async def dataset_removal(
     return True
 
 if __name__ == "__main__":
-    # Example usage for testing
+    # Example usage for testing:
+    #   python -m dataset_recsys.workflows.dataset_removal <dataset id>
+    import sys
+
+    if len(sys.argv) != 2:
+        sys.exit("Usage: python -m dataset_recsys.workflows.dataset_removal <dataset id>")
+
     application = "ds2ds"
-    entity_id = "b573d56a-6e74-4b7b-bbce-e1c4ea847572"
+    entity_id = sys.argv[1]
 
     qdrant_client = QdrantStorageClient(host="localhost", port=6333)
     print("Qdrant DB Connection OK:", qdrant_client.check_connection())

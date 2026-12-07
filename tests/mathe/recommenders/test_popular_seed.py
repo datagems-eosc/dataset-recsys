@@ -1,6 +1,6 @@
 from dataset_recsys.mathe_recommenders.popular_seed import recommend_from_popular_seed
 
-from fakes import FakeQdrantStorageClient, fake_mathe_client
+from tests.helpers.fakes import FakeQdrantStorageClient, fake_mathe_client
 
 
 def test_recommend_from_popular_seed_uses_document_platform_ids():

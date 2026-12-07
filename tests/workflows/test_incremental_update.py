@@ -1,21 +1,14 @@
 """Tests for adding one dataset to the DataGEMS dataset index."""
 
-import asyncio
 
 import numpy as np
 import pytest
-from qdrant_client import QdrantClient
 
 from dataset_recsys import embeddings
 from dataset_recsys.ingestion.fetch_gems_datasets import DatasetProfile
 from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 from dataset_recsys.utils import scayle
 from dataset_recsys.workflows import incremental_update
-
-
-@pytest.fixture
-def qdrant():
-    return QdrantStorageClient(client=QdrantClient(":memory:"))
 
 
 @pytest.fixture
@@ -43,12 +36,10 @@ def add_dataset(monkeypatch, qdrant):
             keywords=[],
             field_of_science=[],
         )
-        return asyncio.run(
-            incremental_update.process_incremental_update(
-                profile,
-                application="ds2ds",
-                qdrant_client=qdrant,
-            )
+        return incremental_update.process_incremental_update(
+            profile,
+            application="ds2ds",
+            qdrant_client=qdrant,
         )
 
     return add

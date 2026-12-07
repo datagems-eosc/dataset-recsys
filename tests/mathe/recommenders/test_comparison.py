@@ -6,7 +6,7 @@ from dataset_recsys.utils.mathe_recsys_comparison import (
     compare_question_recommenders,
 )
 
-from fakes import FakeQdrantStorageClient, fake_mathe_client
+from tests.helpers.fakes import FakeQdrantStorageClient, fake_mathe_client
 
 
 def test_compare_question_recommenders_includes_question_embedding_scores(

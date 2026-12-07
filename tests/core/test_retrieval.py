@@ -37,7 +37,7 @@ def test_rank_similar_entities_rejects_invalid_top_k():
     with pytest.raises(ValueError, match="top_k"):
         rank_similar_entities(["6.pdf"], np.array([[1.0]]), top_k=0)
 
-# Bash: pytest -v tests/test_retrieval.py
+# Bash: pytest -v tests/core/test_retrieval.py
 
 def test_rank_similar_entities_skips_neighbours_in_the_same_group():
     # 598 and 657 share one video, so they have the same embedding.

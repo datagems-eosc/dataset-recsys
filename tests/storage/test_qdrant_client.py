@@ -15,8 +15,8 @@ MATHE = QdrantStorageClient.COLLECTION_MATHE
 
 
 @pytest.fixture
-def client():
-    return QdrantStorageClient(client=QdrantClient(":memory:"))
+def client(qdrant):
+    return qdrant
 
 
 def _store(client, application, vectors, collection_name=None):

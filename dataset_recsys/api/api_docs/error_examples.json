@@ -1,50 +1,103 @@
 {
-  "422_missing_entity_id": {
-    "summary": "Validation Error - Missing Entity ID",
-    "description": "Raised when the 'entity_id' query parameter is missing.",
-    "value": {
-      "code": 102,
-      "error": "Validation Error",
-      "message": [
-        {
-          "Key": "query.entity_id",
-          "Value": ["field required"]
+    "422_missing_entity_id": {
+        "summary": "Validation Error - Missing Entity ID",
+        "description": "A required query parameter or body field is missing or invalid.",
+        "value": {
+            "source": "dataset-recsys",
+            "code": "VALIDATION_ERROR",
+            "visibility": "user",
+            "message": "The request is invalid. See context.errors for the fields to fix.",
+            "context": {
+                "errors": [
+                    {
+                        "field": "query.entity_id",
+                        "message": "Field required"
+                    }
+                ]
+            },
+            "correlationId": "3f2b6c1e-8a4d-4c2b-9f1e-2d7a5b9c0e11"
         }
-      ]
+    },
+    "422_invalid_request": {
+        "summary": "Invalid Request",
+        "description": "The request is well-formed but its content is invalid.",
+        "value": {
+            "source": "dataset-recsys",
+            "code": "INVALID_REQUEST",
+            "visibility": "user",
+            "message": "Entity ID is required.",
+            "correlationId": "3f2b6c1e-8a4d-4c2b-9f1e-2d7a5b9c0e11"
+        }
+    },
+    "401": {
+        "summary": "Invalid or Missing Token",
+        "description": "The Bearer token is missing, invalid or expired.",
+        "value": {
+            "source": "dataset-recsys",
+            "code": "AUTHENTICATION_REQUIRED",
+            "visibility": "user",
+            "message": "Not authenticated",
+            "correlationId": "3f2b6c1e-8a4d-4c2b-9f1e-2d7a5b9c0e11"
+        }
+    },
+    "403": {
+        "summary": "Authorization Failure",
+        "description": "The caller lacks the required role or the dg_ds-browse grant on the dataset.",
+        "value": {
+            "source": "dataset-recsys",
+            "code": "FORBIDDEN",
+            "visibility": "user",
+            "message": "Insufficient permissions for the requested entity_id.",
+            "correlationId": "3f2b6c1e-8a4d-4c2b-9f1e-2d7a5b9c0e11"
+        }
+    },
+    "404_not_found": {
+        "summary": "Dataset Not Found",
+        "description": "The dataset is not in the recommender (or MoMa), or the caller cannot see it.",
+        "value": {
+            "source": "dataset-recsys",
+            "code": "DATASET_NOT_FOUND",
+            "visibility": "user",
+            "message": "The dataset does not exist or is not accessible.",
+            "context": {
+                "datasetId": "ds_123"
+            },
+            "correlationId": "3f2b6c1e-8a4d-4c2b-9f1e-2d7a5b9c0e11"
+        }
+    },
+    "424_upstream": {
+        "summary": "Called Service Failed",
+        "description": "A service this API calls (MoMa, SCAYLE, the Gateway) returned an error. Its error object is in causes; the last entry is the initial cause.",
+        "value": {
+            "source": "dataset-recsys",
+            "code": "MOMA_ERROR",
+            "visibility": "system",
+            "message": "MoMa returned an error.",
+            "context": {
+                "service": "MoMa",
+                "statusCode": 503
+            },
+            "causes": [
+                {
+                    "source": "moma",
+                    "code": "STORE_UNAVAILABLE",
+                    "visibility": "system",
+                    "message": "Graph store unavailable.",
+                    "statusCode": 503
+                }
+            ],
+            "correlationId": "3f2b6c1e-8a4d-4c2b-9f1e-2d7a5b9c0e11"
+        }
+    },
+    "500": {
+        "summary": "Internal Server Error",
+        "description": "An unexpected server-side error occurred. Details are logged under the correlationId.",
+        "value": {
+            "source": "dataset-recsys",
+            "code": "INTERNAL_ERROR",
+            "visibility": "system",
+            "message": "An unexpected error occurred. Please try again later.",
+            "correlationId": "3f2b6c1e-8a4d-4c2b-9f1e-2d7a5b9c0e11"
+        }
     }
-  },  
-  "401": {
-    "summary": "Invalid or Missing Token",
-    "description": "Raised when the Bearer token is missing from the Authorization header or has expired.",
-    "value": {
-      "code": 401,
-      "error": "Could not validate credentials"
-    }
-  },
-  "403": {
-    "summary": "Authorization Failure",
-    "description": "The user is authenticated but does not have permission to view this entity.",
-    "value": {
-      "code": 403,
-      "error": "Forbidden",
-      "message": "Insufficient permissions for the requested entity_id."
-    }
-  },
-  "404_not_found": {
-    "summary": "Entity Not Found",
-    "description": "The requested entity ID does not exist in the backend catalog.",
-    "value": {
-      "code": 404,
-      "error": "Not Found",
-      "message": "The requested entity ID does not exist in the backend catalog."
-    }
-  },
-  "500": {
-    "summary": "Internal Server Error",
-    "description": "An unexpected server-side error occurred.",
-    "value": {
-      "code": 500,
-      "error": "Internal server error"
-    }
-  }
 }

@@ -4,14 +4,14 @@ from threading import Event
 from dataset_recsys.api.routes import mathe
 
 
-def test_video_recommend_endpoint_uses_video_pool_ranker(monkeypatch):
+def test_video_recommend_endpoint_uses_video_pool_ranker(monkeypatch, mathe_test_sources):
     calls = {}
     fake_mathe_client = object()
     fake_qdrant_client = object()
 
     async def fake_authorized_entity_ids(claims, token):
         calls["token"] = token
-        return {mathe.MATHE_DATASET_ID: "dg_ds-browse"}
+        return {ds_id: "dg_ds-browse" for ds_id in mathe_test_sources.browse_ids(videos_only=False)}
 
     def fake_recommend_videos_for_question(**kwargs):
         calls["recommender"] = kwargs
@@ -77,12 +77,12 @@ def test_document_and_video_routes_are_separate_and_legacy_route_is_removed():
     assert video_route.endpoint is not document_route.endpoint
 
 
-def test_recommendation_ranking_does_not_block_event_loop(monkeypatch):
+def test_recommendation_ranking_does_not_block_event_loop(monkeypatch, mathe_test_sources):
     recommender_started = Event()
     release_recommender = Event()
 
     async def fake_authorized_entity_ids(claims, token):
-        return {mathe.MATHE_DATASET_ID: "dg_ds-browse"}
+        return {ds_id: "dg_ds-browse" for ds_id in mathe_test_sources.browse_ids(videos_only=False)}
 
     def blocking_recommender(**kwargs):
         recommender_started.set()
@@ -129,10 +129,10 @@ def test_recommendation_ranking_does_not_block_event_loop(monkeypatch):
 # "Nothing to recommend" is a valid answer, not an error: both content kinds
 # reply 200 with an empty list instead of 404.
 def test_recommend_endpoints_return_an_empty_list_when_nothing_is_recommended(
-    monkeypatch,
+    monkeypatch, mathe_test_sources,
 ):
     async def fake_authorized_entity_ids(claims, token):
-        return {mathe.MATHE_DATASET_ID: "dg_ds-browse"}
+        return {ds_id: "dg_ds-browse" for ds_id in mathe_test_sources.browse_ids(videos_only=False)}
 
     monkeypatch.setattr(
         mathe.security,
@@ -162,9 +162,9 @@ def test_recommend_endpoints_return_an_empty_list_when_nothing_is_recommended(
         assert response.recommendations == []
 
 
-def test_cached_empty_result_does_not_open_mirror_or_run_live_ranker(monkeypatch):
+def test_cached_empty_result_does_not_open_mirror_or_run_live_ranker(monkeypatch, mathe_test_sources):
     async def authorized(_claims, _token):
-        return {mathe.MATHE_DATASET_ID: "dg_ds-browse"}
+        return {ds_id: "dg_ds-browse" for ds_id in mathe_test_sources.browse_ids(videos_only=False)}
 
     def fail_live(*args, **kwargs):
         raise AssertionError("cache hit must skip live ranking")

@@ -114,5 +114,8 @@ def run_batch_process(input_dir: str, output_dir: str):
             print(f"Error processing {pdf_file.name}: {e}")
 
 if __name__ == "__main__":
-    # Ensure these paths exist
-    run_batch_process("/home/mpkostas/Documents/data/cross-dataset-assets/mathe/materials", "/home/mpkostas/Documents/data/cross-dataset-assets/mathe/ocr_output")
+    import sys
+
+    if len(sys.argv) != 3:
+        sys.exit("Usage: python bedrock_ocr.py <materials dir> <ocr output dir>")
+    run_batch_process(sys.argv[1], sys.argv[2])

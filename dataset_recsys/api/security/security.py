@@ -3,6 +3,7 @@ from typing import List, Optional, Set, Dict
 import httpx
 import structlog
 from dataset_recsys.api.security.config import settings
+from dataset_recsys.errors import UpstreamServiceError, response_body
 from dataset_recsys.api.logging.exceptions import (
     FailedDependencyException,
 )
@@ -145,15 +146,50 @@ async def get_current_user_claims(token: str = Depends(oauth2_scheme)) -> dict:
         raise credentials_exception
 
 
-# Realm roles that authorize any action on any dataset. They bypass both the
-# per-endpoint role gate below and the per-dataset context-grant check.
+# Realm roles accepted by every endpoint role gate (see require_role).
+# Curators may run processing operations (add, update, remove, sync) on any dataset.
 PRIVILEGED_DATASET_ROLES = {"dg_admin", "dg_system", "dg_dataset-curator"}
+
+# Realm roles that may read any dataset without a per-dataset context grant.
+# Curators are deliberately excluded: the DataGEMS authorization model grants
+# them processing operations only, so reads still go through their browse grants.
+PRIVILEGED_READ_ROLES = {"dg_admin", "dg_system"}
+
+
+def _realm_roles(claims: dict) -> set:
+    return set((claims or {}).get("realm_access", {}).get("roles", []))
 
 
 def has_privileged_dataset_role(claims: dict) -> bool:
-    """True if the caller holds a realm role that bypasses per-dataset grant checks."""
-    user_roles = set(claims.get("realm_access", {}).get("roles", []))
-    return bool(user_roles & PRIVILEGED_DATASET_ROLES)
+    """True if the caller holds a realm role that passes every endpoint role gate."""
+    return bool(_realm_roles(claims) & PRIVILEGED_DATASET_ROLES)
+
+
+def has_privileged_read_role(claims: dict) -> bool:
+    """True if the caller may read any dataset without a per-dataset grant."""
+    return bool(_realm_roles(claims) & PRIVILEGED_READ_ROLES)
+
+
+def require_exact_role(required_roles: List[str]):
+    """
+    A FastAPI dependency that accepts only the listed realm roles, with no
+    privileged-role bypass. Use it for internal endpoints such as diagnostics.
+    """
+
+    def role_checker(claims: dict = Depends(get_current_user_claims)) -> dict:
+        if not _realm_roles(claims) & set(required_roles):
+            logger.warning(
+                "Authorization failed: User missing any of the required roles",
+                required_roles=sorted(required_roles),
+                UserId=claims.get("sub"),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"User does not have any of the required roles: {', '.join(sorted(required_roles))}.",
+            )
+        return claims
+
+    return role_checker
 
 
 def require_role(required_roles: List[str]):
@@ -206,10 +242,11 @@ async def get_authorized_entity_ids(
     Calls the DataGEMS Gateway to get the entity IDs a user can access.
     Keeps the original return type: dict[str, str] (mapping targetId -> role).
     
-    Returns None if the caller holds a privileged realm role, signalling
-    that downstream filtering can be entirely bypassed.
+    Returns None if the caller holds a privileged read role (admin or system),
+    signalling that downstream filtering can be entirely bypassed. Curators
+    are filtered by their grants like any other user.
     """
-    if has_privileged_dataset_role(claims):
+    if has_privileged_read_role(claims):
         logger.info(
             "Entity listing authorized via privileged role; skipping context-grant filter.",
             action=action,
@@ -248,15 +285,24 @@ async def get_authorized_entity_ids(
             return entity_ids
 
     except httpx.HTTPStatusError as e:
+        # Fail closed (no access is granted), and forward the Gateway's error
+        # so the caller learns which component failed (issue #22).
+        body = response_body(e.response)
         log.error(
             "Gateway returned an error when fetching entity permissions.",
             status_code=e.response.status_code,
-            response=e.response.text,
+            response=body,
         )
-        return {}
-    except Exception as e:
-        log.error(
-            "An unexpected error occurred while fetching entity permissions.",
-            error=str(e),
-        )
-        return {}
+        raise UpstreamServiceError.from_response(
+            "Gateway", "GATEWAY_ERROR", e.response.status_code, body,
+            message="The DataGEMS Gateway failed while checking dataset permissions.",
+        ) from e
+    except httpx.TimeoutException as e:
+        log.error("Gateway timed out when fetching entity permissions.", error=str(e))
+        raise UpstreamServiceError.unreachable("Gateway", "GATEWAY_UNAVAILABLE", timeout=True) from e
+    except httpx.RequestError as e:
+        log.error("Gateway not reachable when fetching entity permissions.", error=str(e))
+        raise UpstreamServiceError.unreachable("Gateway", "GATEWAY_UNAVAILABLE") from e
+    except (ValueError, TypeError, AttributeError) as e:
+        log.error("Gateway returned an unreadable permissions response.", error=str(e))
+        raise UpstreamServiceError.invalid_response("Gateway", "GATEWAY_INVALID_RESPONSE") from e

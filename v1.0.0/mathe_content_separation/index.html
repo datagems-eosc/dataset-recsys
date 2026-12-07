@@ -1,0 +1,1135 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+      
+      
+        <link rel="canonical" href="https://datagems-eosc.github.io/dataset-recsys/v1.0.0/mathe_content_separation/">
+      
+      
+        <link rel="prev" href="../mathe_material_recommender/">
+      
+      
+        <link rel="next" href="../mathe_workflows/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../images/favicon.jpg">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>MathE Document and Video Separation - Dataset Recommendation Service</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/custom-footer.css">
+    
+      <link rel="stylesheet" href="../stylesheets/mkdocsoad.css">
+    
+      <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
+
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#mathe-document-and-video-separation" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+          <aside class="md-banner md-banner--warning">
+            <div class="md-banner__inner md-grid md-typeset">
+              
+    
+  <div>
+    You're not viewing the latest version.
+    <a href="../..">
+      <strong>Click here to go to latest.</strong>
+    </a>
+  </div>
+
+            </div>
+            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL(".."),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
+          </aside>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Dataset Recommendation Service" class="md-header__button md-logo" aria-label="Dataset Recommendation Service" data-md-component="logo">
+      
+  <img src="../images/datagems-portal-icon.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Dataset Recommendation Service
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              MathE Document and Video Separation
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/datagems-eosc/dataset-recsys" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Dataset Recommendation Service" class="md-nav__button md-logo" aria-label="Dataset Recommendation Service" data-md-component="logo">
+      
+  <img src="../images/datagems-portal-icon.png" alt="logo">
+
+    </a>
+    Dataset Recommendation Service
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/datagems-eosc/dataset-recsys" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Overview
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration_deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration & Deployment
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    System
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    System
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../workflows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Workflows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mathe_material_recommender/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MathE Material Recommender
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MathE Document and Video Separation
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MathE Document and Video Separation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#api-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        API Contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#identity-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Identity Contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stage-1-sync-catalog-classification" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stage 1: Sync Catalog Classification
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stage-2-separate-index-generation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stage 2: Separate Index Generation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stage-3-explicit-document-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stage 3: Explicit Document API
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stage-4-explicit-video-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stage 4: Explicit Video API
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#post-migration-cleanup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-Migration Cleanup
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mathe_workflows/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MathE Workflows
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mathe_recsys_testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MathE RecSys Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../license/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    License
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://datagems-eosc.github.io/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DataGEMS Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#api-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        API Contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#identity-contract" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Identity Contract
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stage-1-sync-catalog-classification" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stage 1: Sync Catalog Classification
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stage-2-separate-index-generation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stage 2: Separate Index Generation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stage-3-explicit-document-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stage 3: Explicit Document API
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#stage-4-explicit-video-api" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Stage 4: Explicit Video API
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#post-migration-cleanup" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-Migration Cleanup
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+                
+
+
+
+  
+
+
+  <nav class="md-path" aria-label="Navigation" >
+    <ol class="md-path__list">
+      
+        
+  
+  
+    <li class="md-path__item">
+      <a href=".." class="md-path__link">
+        
+  <span class="md-ellipsis">
+    Overview
+  </span>
+
+      </a>
+    </li>
+  
+
+      
+      
+        
+  
+  
+    
+    
+      <li class="md-path__item">
+        <a href="../architecture/" class="md-path__link">
+          
+  <span class="md-ellipsis">
+    System
+  </span>
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ol>
+  </nav>
+
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="mathe-document-and-video-separation">MathE Document and Video Separation<a class="headerlink" href="#mathe-document-and-video-separation" title="Permanent link">&para;</a></h1>
+<h2 id="contract">Contract<a class="headerlink" href="#contract" title="Permanent link">&para;</a></h2>
+<p>MathE document and video recommendations must never be blended into the same
+recommendation list.</p>
+<p>The target logical collections are:</p>
+<div class="highlight"><pre><span></span><code>mathe_documents
+mathe_videos
+</code></pre></div>
+<p>Collection names are defined centrally by the string-compatible
+<code>MatheApplication</code> enum in
+<code>dataset_recsys/mathe_recommenders/constants.py</code>. The same file maps MathE's
+numeric video types to the dynamic subtype values received during discovery.</p>
+<p>An earlier mixed <code>mathe</code> collection has been retired; see Stage 2.</p>
+<h2 id="api-contract">API Contract<a class="headerlink" href="#api-contract" title="Permanent link">&para;</a></h2>
+<p>The endpoints are:</p>
+<div class="highlight"><pre><span></span><code>POST /dataset-recsys/mathe/recommend/documents
+POST /dataset-recsys/mathe/recommend/videos
+</code></pre></div>
+<p>Each endpoint returns a single content type.</p>
+<h2 id="identity-contract">Identity Contract<a class="headerlink" href="#identity-contract" title="Permanent link">&para;</a></h2>
+<p><code>platform_materials.id</code> is the canonical API identity for both documents and
+videos. Source identifiers such as a filename or YouTube ID remain separate
+attributes and must not replace the MathE material ID in API responses.</p>
+<p>Video lesson and video review are subtypes of the <code>video</code> content kind. They may
+share a video recommendation list, but neither subtype may appear in a document
+recommendation list.</p>
+<p>Legacy <code>type: audio</code> rows are migrated to <code>type: video</code> without changing their
+text or status. Their subtype remains null until PostgreSQL discovery resolves
+them to lesson or review. Audio is only an intermediate artifact: the pipeline
+downloads a video's audio, transcribes it, and embeds the resulting transcript.</p>
+<h2 id="stage-1-sync-catalog-classification">Stage 1: Sync Catalog Classification<a class="headerlink" href="#stage-1-sync-catalog-classification" title="Permanent link">&para;</a></h2>
+<p>Stage 1 adds explicit identity and classification fields to <code>syncer.db</code>:</p>
+<div class="highlight"><pre><span></span><code>platform_material_id
+content_subtype
+</code></pre></div>
+<p>The migration is additive and backfills existing rows without removing OCR or
+transcript state. Video discovery now reads the MathE material ID, link, and
+type, allowing the catalog to retain the MathE material ID separately from the
+YouTube ID. The compatibility functions live in <code>mathe_sync_migrations.py</code> and
+can be deleted, together with their single syncer call, after every deployed
+catalog has been upgraded.</p>
+<p>The existing <code>id</code> column remains the processing key, while <code>type</code> consistently
+contains <code>document</code> or <code>video</code>.
+<code>platform_material_id</code> is the canonical identity for the split indexes and
+later document and video endpoints.</p>
+<h2 id="stage-2-separate-index-generation">Stage 2: Separate Index Generation<a class="headerlink" href="#stage-2-separate-index-generation" title="Permanent link">&para;</a></h2>
+<p>The refresh pipeline encodes each completed OCR document or video transcript
+once and reuses the vector when publishing these collections:</p>
+<div class="highlight"><pre><span></span><code>mathe_documents  document platform_material_id values only
+mathe_videos     video platform_material_id values only
+</code></pre></div>
+<p>Nearest-neighbor recommendations are computed independently for each
+collection. Document IDs can therefore never appear in a <code>mathe_videos</code> list,
+and video IDs can never appear in a <code>mathe_documents</code> list. Empty split
+collections are cleared so results from an earlier run do not remain stale.</p>
+<p>A completed video with no <code>platform_material_id</code> is not published to
+<code>mathe_videos</code>. The next successful PostgreSQL discovery pass supplies its
+MathE ID and subtype.</p>
+<p>The mixed <code>mathe</code> collection, keyed by legacy processing IDs such as <code>6.pdf</code>
+or <code>&lt;video_id&gt;.txt</code>, is retired. No recommender reads it and it is no longer
+published. A full rebuild deletes the entries an earlier version stored there;
+that one cleanup step in <code>mathe_sync_pipeline.py</code> can be removed once every
+deployed index has been rebuilt.</p>
+<h2 id="stage-3-explicit-document-api">Stage 3: Explicit Document API<a class="headerlink" href="#stage-3-explicit-document-api" title="Permanent link">&para;</a></h2>
+<p>The document recommender is available at:</p>
+<div class="highlight"><pre><span></span><code>POST /dataset-recsys/mathe/recommend/documents
+</code></pre></div>
+<p>The endpoint uses canonical <code>platform_materials.id</code> values and scores question
+similarity against the <code>mathe_documents</code> embedding namespace.</p>
+<p>The request-time curricular pool remains restricted to MathE material type <code>3</code>
+and the supported PDF, DOCX, and PPTX formats.</p>
+<h2 id="stage-4-explicit-video-api">Stage 4: Explicit Video API<a class="headerlink" href="#stage-4-explicit-video-api" title="Permanent link">&para;</a></h2>
+<p>The video recommender is available at:</p>
+<div class="highlight"><pre><span></span><code>POST /dataset-recsys/mathe/recommend/videos
+</code></pre></div>
+<p>It builds a hard curricular pool containing only MathE video lessons and
+reviews (<code>platform_materials.type</code> values <code>1</code> and <code>2</code>) assigned to the same
+topic and subtopic as the question. It embeds the question and scores only the
+platform material IDs in that pool against the <code>mathe_videos</code> collection.</p>
+<p>Each video in the pool is ranked with the same formula as the document
+curricular pool ranker:</p>
+<div class="highlight"><pre><span></span><code>final_score =
+    MATHE_VIDEO_KEYWORD_WEIGHT * keyword_jaccard
+    + (1 - MATHE_VIDEO_KEYWORD_WEIGHT) * max(question_to_video_similarity, 0)
+</code></pre></div>
+<p><code>keyword_jaccard</code> is the overlap between the question's keywords and the
+video's keywords, computed exactly as for documents.
+<code>MATHE_VIDEO_KEYWORD_WEIGHT</code> defaults to <code>0.6</code>, the document ranker's default.
+That value has not been validated on video relevance labels.</p>
+<p>A video without a published <code>mathe_videos</code> embedding keeps a similarity of
+<code>0.0</code> and is ranked on its keyword overlap alone. A negative similarity counts
+as <code>0.0</code> in the sum.</p>
+<p>A video whose <code>final_score</code> is <code>0.0</code> has no ranking signal and is left out,
+because any position given to it would be arbitrary. The endpoint can therefore
+return fewer videos than requested, or none. As for documents, the two cases
+are <code>zero_score_no_embedding</code> and <code>zero_score_with_embedding</code>;
+<code>score_video_pool_candidates(...)</code> lists them for a question, and the ranker
+logs them at INFO level. Ties between ranked videos keep ascending platform
+material ID order.</p>
+<p>Because the ranker uses keyword overlap, keyword overlap must not be used as a
+proxy relevance label when evaluating video recommendations.</p>
+<p>The response contains canonical <code>platform_materials.id</code> values. The document
+endpoints continue to query only <code>mathe_documents</code>, so neither endpoint can
+return the other content kind.</p>
+<p>Before enabling the endpoint in an environment, run the Stage 2 refresh so the
+environment contains <code>mathe_videos</code> embeddings. If the collection is empty,
+only videos sharing a keyword with the question are returned, ranked by keyword
+overlap; the endpoint never falls back to documents or the mixed legacy
+collection.</p>
+<h2 id="post-migration-cleanup">Post-Migration Cleanup<a class="headerlink" href="#post-migration-cleanup" title="Permanent link">&para;</a></h2>
+<p>Code-level <code>TODO</code> markers identify the remaining compatibility work. Cleanup is
+complete only after both deployed data and API consumers have migrated:</p>
+<ul>
+<li>delete <code>mathe_sync_migrations.py</code> and its syncer hook after every SQLite
+  catalog has the Stage 1 fields and backfill;</li>
+<li>remove the retired-namespace cleanup step from the full rebuild after every
+  deployed index has been rebuilt once (the mixed <code>mathe</code> collection, its
+  module and <code>MatheApplication.LEGACY</code> are already gone);</li>
+<li>require non-null <code>platform_material_id</code> values in the split-index loader.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+  <footer class="custom-footer">
+    <div class="footer-content">
+      <img src="../images/EN-Funded-by-the-EU-POS-7.png" alt="EU logo" class="footer-logo" />
+      <p class="footer-text">
+        DataGEMS is a Research and Innovation Action funded by the European Union under the Horizon Europe Research and Innovation Programme via Grant Agreement No 101188416.
+      </p>
+
+      <div class="footer-social-icons">
+        
+          <a href="https://github.com/datagems-eosc/" target="_blank" rel="noopener">
+            <span class="icon">
+              <i class="fab fa-github"></i>
+            </span>
+          </a>
+        
+          <a href="https://www.instagram.com/datagems_eosc" target="_blank" rel="noopener">
+            <span class="icon">
+              <i class="fab fa-instagram"></i>
+            </span>
+          </a>
+        
+          <a href="https://x.com/datagems_eosc" target="_blank" rel="noopener">
+            <span class="icon">
+              <i class="fab fa-x-twitter"></i>
+            </span>
+          </a>
+        
+          <a href="https://www.youtube.com/@DataGEMS-65n" target="_blank" rel="noopener">
+            <span class="icon">
+              <i class="fab fa-youtube"></i>
+            </span>
+          </a>
+        
+          <a href="https://www.linkedin.com/company/eosc-datagems" target="_blank" rel="noopener">
+            <span class="icon">
+              <i class="fab fa-linkedin"></i>
+            </span>
+          </a>
+        
+          <a href="https://www.facebook.com/datagems.eosc/" target="_blank" rel="noopener">
+            <span class="icon">
+              <i class="fab fa-facebook"></i>
+            </span>
+          </a>
+        
+      </div>
+    </div>
+  </footer>
+
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.path", "navigation.top"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="https://unpkg.com/mermaid@10/dist/mermaid.min.js"></script>
+      
+    
+  </body>
+</html>

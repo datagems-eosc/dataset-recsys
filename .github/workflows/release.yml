@@ -1,8 +1,8 @@
 name: Create GitHub Release
 
 # Runs on every version tag. Builds the release notes from:
-#   1. docs/releases/<tag>.md, if present (hand-written: breaking changes, post-deploy steps);
-#   2. the closed issues of the milestone named like the tag (vX.Y.Z, without -rc.N);
+#   1. docs/releases/<base-version>.md, if present (hand-written: breaking changes, post-deploy steps);
+#   2. the closed issues of the milestone named exactly like the tag;
 #   3. GitHub's generated list of merged PRs, grouped by label (.github/release.yml).
 # Tags with a pre-release suffix (e.g. v1.0.0-rc.1) are published as pre-releases.
 
@@ -26,10 +26,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          milestone="${TAG%%-*}"
+          notes_version="${TAG%%-*}"
+          milestone="$TAG"
           : > notes.md
-          if [ -f "docs/releases/${milestone}.md" ]; then
-            cat "docs/releases/${milestone}.md" >> notes.md
+          if [ -f "docs/releases/${notes_version}.md" ]; then
+            cat "docs/releases/${notes_version}.md" >> notes.md
             echo >> notes.md
           fi
           number=$(gh api "repos/${GITHUB_REPOSITORY}/milestones?state=all&per_page=100" \

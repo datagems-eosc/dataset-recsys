@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import os
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from threading import Lock
@@ -11,6 +12,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ValidationError, model_validator
 
+from dataset_recsys.workflows.mathe_document_mount import mounted_document_directory
 from dataset_recsys.errors import ServiceError
 from dataset_recsys.ingestion.moma_dataset import MomaDataset
 from dataset_recsys.storage.mathe_mirror_client import mathe_mirror_location
@@ -46,6 +48,25 @@ class MatheDatasetSources(BaseModel):
 class MatheCatalogBinding:
     sources: MatheDatasetSources
     source_key: str
+    archive: str | None = None
+
+
+def document_directory(legacy: Path | None, archive: str | None) -> Path:
+    mount = os.getenv("MATHE_STORAGE_MOUNT")
+    if mount and archive is not None:
+        return mounted_document_directory(Path(mount), archive)
+    if legacy is not None:
+        if mount:
+            try:
+                allowed = Path(mount)
+                path = legacy.resolve(strict=True)
+                if (not allowed.is_absolute() or not path.is_dir()
+                        or allowed.resolve(strict=True) not in path.parents):
+                    raise ValueError
+            except (OSError, RuntimeError, ValueError):
+                raise ServiceError(503, "SERVICE_UNAVAILABLE", "The legacy document location is outside the configured mount.") from None
+        return legacy
+    raise ServiceError(503, "SERVICE_UNAVAILABLE", "The MathE document location requires registration.")
 
 
 def _binding_source_key(document_root: Path) -> str:
@@ -67,7 +88,7 @@ def _archive_matches(archive: str, document_root: Path) -> bool:
     return ".." not in parts and len(parts) >= 2 and root.parts[-len(parts):] == parts
 
 
-def _verify_sources(sources: MatheDatasetSources, document_root: Path, token: str) -> None:
+def _verify_sources(sources: MatheDatasetSources, document_root: Path | None, token: str) -> str | None:
     moma = MomaDataset(user_token=token)
     document_id = str(sources.document_dataset_id)
     documents = moma.get_dataset_graph(document_id)
@@ -88,34 +109,36 @@ def _verify_sources(sources: MatheDatasetSources, document_root: Path, token: st
     }
     if (
         not isinstance(archive, str)
-        or not _archive_matches(archive, document_root)
+        or (not os.getenv("MATHE_STORAGE_MOUNT") and not _archive_matches(archive, document_directory(document_root, None)))
         or not any("RelationalDatabase" in node["labels"] for node in relational)
         or not required_refs.issubset(file_refs)
     ):
         raise ServiceError(
             422, "INVALID_REQUEST", "The MoMa datasets do not match the MathE source locations.", "user"
         )
+    return archive if os.getenv("MATHE_STORAGE_MOUNT") else None
 
 
 def read_mathe_catalog_sources(
-    qdrant: QdrantStorageClient, document_root: Path
+    qdrant: QdrantStorageClient, document_root: Path | None
 ) -> MatheCatalogBinding | None:
     """Read the binding for the active collection and configured sources."""
     binding = qdrant.get_mathe_source_binding()
     if binding is None:
         return None
     try:
-        source_key = _binding_source_key(document_root)
+        archive = binding.get("archive")
+        source_key = _binding_source_key(document_directory(document_root, archive))
         if binding["source_key"] == source_key:
-            return MatheCatalogBinding(MatheDatasetSources.model_validate(binding), source_key)
-    except (KeyError, TypeError, ValidationError):
+            return MatheCatalogBinding(MatheDatasetSources.model_validate(binding), source_key, archive)
+    except (AttributeError, KeyError, TypeError, ValidationError, ServiceError):
         pass
     raise ServiceError(503, "SERVICE_UNAVAILABLE", "The MathE catalog source binding is invalid.")
 
 
 def prepare_mathe_sync(
     qdrant: QdrantStorageClient,
-    document_root: Path,
+    document_root: Path | None,
     sources: MatheDatasetSources | None,
     token: str,
 ) -> MatheCatalogBinding:
@@ -130,12 +153,25 @@ def prepare_mathe_sync(
         # by supplying the sources again; they are re-verified against MoMa below.
         logger.warning("Re-registering MathE sources over a stale catalog binding")
         current = None
+    if sources is not None and os.getenv("MATHE_STORAGE_MOUNT"):
+        stored = qdrant.get_mathe_source_binding()
+        try:
+            stored_sources = MatheDatasetSources.model_validate(stored) if stored is not None else None
+        except ValidationError:
+            raise ServiceError(503, "SERVICE_UNAVAILABLE", "The MathE catalog source binding is invalid.") from None
+        if stored_sources is not None and stored_sources != sources:
+            raise ServiceError(409, "MATHE_CATALOG_SOURCE_CONFLICT", "The catalog is bound to different datasets.", "user")
+        archive = _verify_sources(sources, document_root, token)
+        key = _binding_source_key(document_directory(document_root, archive))
+        if stored is not None and stored.get("source_key") != key:
+            raise ServiceError(409, "MATHE_CATALOG_SOURCE_CONFLICT", "The verified location differs from the bound location.", "user")
+        return MatheCatalogBinding(sources, key, archive)
     if current is None:
         if sources is None:
             raise ServiceError(
                 409, "MATHE_CATALOG_UNBOUND", "Register the MathE source datasets with a full rebuild.", "user"
             )
-        source_key = _binding_source_key(document_root)
+        source_key = _binding_source_key(document_directory(document_root, None))
         _verify_sources(sources, document_root, token)
         return MatheCatalogBinding(sources, source_key)
     if sources is not None and current.sources != sources:
@@ -148,7 +184,7 @@ def prepare_mathe_sync(
 def run_bound_mathe_sync(
     syncer: MathE_Syncer,
     qdrant: QdrantStorageClient,
-    document_root: Path,
+    document_root: Path | None,
     binding: MatheCatalogBinding,
     *,
     full: bool,
@@ -158,16 +194,19 @@ def run_bound_mathe_sync(
         logger.info("A MathE catalog sync is already running")
         return
     try:
-        if binding.source_key != _binding_source_key(document_root):
+        if binding.source_key != _binding_source_key(document_directory(document_root, binding.archive)):
             logger.error("MathE source locations changed before the scheduled sync")
             return
         try:
-            current = read_mathe_catalog_sources(qdrant, document_root)
+            current = read_mathe_catalog_sources(qdrant, document_directory(document_root, binding.archive))
         except ServiceError:
-            if not full:
+            if not full or binding.archive is not None:
                 raise
             current = None  # stale binding being replaced by a verified re-registration
-        if current != binding and (current is not None or not full):
+        upgrading = full and binding.archive is not None and current is not None and current.archive is None and (
+            current.sources == binding.sources and current.source_key == binding.source_key
+        )
+        if not upgrading and current != binding and (current is not None or not full):
             logger.error("MathE catalog binding changed before the scheduled sync")
             return
         if not full:
@@ -176,12 +215,13 @@ def run_bound_mathe_sync(
         result = run_full_mathe_pipeline(
             syncer, qdrant_client=qdrant, require_video_registry=current is None
         )
-        if current is None and result["status"] == "completed":
+        if (current is None or upgrading) and result["status"] == "completed":
             try:
-                if binding.source_key != _binding_source_key(document_root):
+                if binding.source_key != _binding_source_key(document_directory(document_root, binding.archive)):
                     raise RuntimeError("MathE source locations changed during the rebuild")
                 qdrant.publish_mathe_source_binding(
-                    {**binding.sources.model_dump(mode="json"), "source_key": binding.source_key}
+                    {**binding.sources.model_dump(mode="json"), "source_key": binding.source_key,
+                     **({"archive": binding.archive} if binding.archive is not None else {})}
                 )
             except Exception:
                 syncer.save_sync_status({**syncer.get_sync_status(), "sync_status": "failed"})

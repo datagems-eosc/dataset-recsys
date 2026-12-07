@@ -8,6 +8,7 @@ Values already set in the environment are kept.
 import os
 
 for _name, _value in {
+    "MATHE_PATH": "s3/test",
     "IdpClientSecret": "test-secret",
     "OIDC_ISSUER_URL": "https://idp.test/realms/test",
     "GATEWAY_API_URL": "https://gateway.test",

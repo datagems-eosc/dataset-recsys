@@ -1,0 +1,1690 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "FastAPI",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/dataset-recsys/recommend": {
+      "post": {
+        "tags": [
+          "DataGEMS Recommendation Service"
+        ],
+        "summary": "Get recommendations",
+        "description": "Retrieve the top-N recommendations for a given dataset.",
+        "operationId": "get_recommendations_dataset_recsys_recommend_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The dataset identifier.",
+              "required": true,
+              "title": "Entity Id"
+            },
+            "description": "The dataset identifier."
+          },
+          {
+            "name": "n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "description": "Number of similar items to return",
+              "default": 10,
+              "title": "N"
+            },
+            "description": "Number of similar items to return"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful retrieval of related datasets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecsResponse"
+                },
+                "examples": {
+                  "Dataset Relationship Success": {
+                    "summary": "Successful Entity-to-Entity recommendation",
+                    "description": "Returns a list of related entity IDs for the given entity.",
+                    "value": {
+                      "entity_id": "00000000-0000-4000-8000-000000000001",
+                      "recommendations": [
+                        {
+                          "entity_id": "00000000-0000-4000-8000-000000000002"
+                        },
+                        {
+                          "entity_id": "climate-data-v2"
+                        },
+                        {
+                          "entity_id": "european-soil-maps-2023"
+                        }
+                      ]
+                    }
+                  },
+                  "Empty Recommendations": {
+                    "summary": "No Recommendations Found",
+                    "description": "The entity exists, but no related entities are found.",
+                    "value": {
+                      "entity_id": "non-existent-or-unrelated.pdf",
+                      "recommendations": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Entity exists, but has no precomputed recommendations",
+            "content": {
+              "application/json": {
+                "example": {
+                  "entity_id": "string",
+                  "recommendations": []
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Missing Entity ID": {
+                    "summary": "Validation Error - Missing Entity ID",
+                    "description": "A required query parameter or body field is missing or invalid.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "VALIDATION_ERROR",
+                      "visibility": "user",
+                      "message": "The request is invalid. See context.errors for the fields to fix.",
+                      "context": {
+                        "errors": [
+                          {
+                            "field": "query.entity_id",
+                            "message": "Field required"
+                          }
+                        ]
+                      },
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - Invalid or missing token",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Invalid Token": {
+                    "summary": "Invalid or Missing Token",
+                    "description": "The Bearer token is missing, invalid or expired.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "AUTHENTICATION_REQUIRED",
+                      "visibility": "user",
+                      "message": "Not authenticated",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - Insufficient permissions",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Access Denied": {
+                    "summary": "Authorization Failure",
+                    "description": "The caller lacks the required role or the dg_ds-browse grant on the dataset.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "FORBIDDEN",
+                      "visibility": "user",
+                      "message": "Insufficient permissions for the requested entity_id.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - The requested entity ID does not exist in the backend catalog",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Entity Not Found": {
+                    "summary": "Dataset Not Found",
+                    "description": "The dataset is not in the recommender (or MoMa), or the caller cannot see it.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "DATASET_NOT_FOUND",
+                      "visibility": "user",
+                      "message": "The dataset does not exist or is not accessible.",
+                      "context": {
+                        "datasetId": "ds_123"
+                      },
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "System Failure": {
+                    "summary": "Internal Server Error",
+                    "description": "An unexpected server-side error occurred. Details are logged under the correlationId.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "INTERNAL_ERROR",
+                      "visibility": "system",
+                      "message": "An unexpected error occurred. Please try again later.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dataset-recsys/recommend/ap": {
+      "post": {
+        "tags": [
+          "DataGEMS Recommendation Service"
+        ],
+        "summary": "Get recommendations via Analytical Pattern",
+        "description": "Processes an Analytical Pattern (AP) request by extracting the seed dataset and returning its top-N recommendations as part of an enriched graph.",
+        "operationId": "get_recommendations_ap_dataset_recsys_recommend_ap_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Analytical Pattern",
+                "description": "The Analytical Pattern graph in JSON format"
+              },
+              "examples": {
+                "Request": {
+                  "summary": "Standard Request",
+                  "description": "Infers entity_id from the incoming 'input' edge.",
+                  "value": {
+                    "nodes": [
+                      {
+                        "id": "user-session-123",
+                        "labels": [
+                          "User"
+                        ],
+                        "properties": {}
+                      },
+                      {
+                        "id": "task-rec-001",
+                        "labels": [
+                          "Task"
+                        ],
+                        "properties": {
+                          "name": "Get recommendations",
+                          "description": "Retrieve the top-N recommendations for a given dataset."
+                        }
+                      },
+                      {
+                        "id": "pattern-ds-recs",
+                        "labels": [
+                          "Analytical_Pattern"
+                        ],
+                        "properties": {
+                          "name": "Dataset-to-Dataset Recommendations AP",
+                          "description": "Retrieve top-N recommendations for a given dataset.",
+                          "process": "recommend",
+                          "publishedDate": "2026-01-21",
+                          "startTime": "2026-06-29T10:43:17.829Z"
+                        }
+                      },
+                      {
+                        "id": "operator-recommender",
+                        "labels": [
+                          "DatasetRecommender_Operator",
+                          "Operator"
+                        ],
+                        "properties": {
+                          "name": "GetRecommendations Operator",
+                          "description": "Dataset-to-Dataset recommender operator.",
+                          "command": "get_recommendations",
+                          "n": 2,
+                          "startTime": "2026-06-29T10:43:17.829Z"
+                        }
+                      },
+                      {
+                        "id": "00000000-0000-4000-8000-000000000001",
+                        "labels": [
+                          "sc:Dataset"
+                        ],
+                        "properties": {
+                          "description": "The seed dataset used as the basis for recommendations."
+                        }
+                      },
+                      {
+                        "id": "00000000-0000-4000-8000-000000000004",
+                        "labels": [
+                          "sc:Dataset"
+                        ],
+                        "properties": {}
+                      }
+                    ],
+                    "edges": [
+                      {
+                        "from": "user-session-123",
+                        "to": "task-rec-001",
+                        "labels": [
+                          "request"
+                        ]
+                      },
+                      {
+                        "from": "task-rec-001",
+                        "to": "pattern-ds-recs",
+                        "labels": [
+                          "is_accomplished_by"
+                        ]
+                      },
+                      {
+                        "from": "pattern-ds-recs",
+                        "to": "operator-recommender",
+                        "labels": [
+                          "consist_of"
+                        ]
+                      },
+                      {
+                        "from": "00000000-0000-4000-8000-000000000001",
+                        "to": "operator-recommender",
+                        "labels": [
+                          "input"
+                        ]
+                      },
+                      {
+                        "from": "operator-recommender",
+                        "to": "00000000-0000-4000-8000-000000000004",
+                        "labels": [
+                          "output"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful graph transformation",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "examples": {
+                  "Request Success": {
+                    "summary": "Successful recommendation for the DataGEMS portal",
+                    "description": "Returns a graph enriched with recommended dataset nodes linked to the operator through ranked output edges.",
+                    "value": {
+                      "nodes": [
+                        {
+                          "id": "user-session-123",
+                          "labels": [
+                            "User"
+                          ],
+                          "properties": {}
+                        },
+                        {
+                          "id": "task-rec-001",
+                          "labels": [
+                            "Task"
+                          ],
+                          "properties": {
+                            "name": "Get recommendations",
+                            "description": "Retrieve the top-N recommendations for a given dataset."
+                          }
+                        },
+                        {
+                          "id": "pattern-ds-recs",
+                          "labels": [
+                            "Analytical_Pattern"
+                          ],
+                          "properties": {
+                            "name": "Dataset-to-Dataset Recommendations AP",
+                            "description": "Retrieve top-N recommendations for a given dataset.",
+                            "process": "recommend",
+                            "publishedDate": "2026-01-21",
+                            "startTime": "2026-06-29T10:43:17.829Z",
+                            "endTime": "2026-06-29T10:44:17.829Z"
+                          }
+                        },
+                        {
+                          "id": "operator-recommender",
+                          "labels": [
+                            "DatasetRecommender_Operator",
+                            "Operator"
+                          ],
+                          "properties": {
+                            "name": "GetRecommendations Operator",
+                            "description": "Dataset-to-Dataset recommender operator.",
+                            "command": "get_recommendations",
+                            "n": 2,
+                            "startTime": "2026-06-29T10:43:17.829Z",
+                            "endTime": "2026-06-29T10:44:17.829Z"
+                          }
+                        },
+                        {
+                          "id": "seed-dataset-001",
+                          "labels": [
+                            "sc:Dataset"
+                          ],
+                          "properties": {
+                            "description": "The seed dataset used as the basis for recommendations."
+                          }
+                        },
+                        {
+                          "id": "recommended-entity-1",
+                          "labels": [
+                            "sc:Dataset"
+                          ],
+                          "properties": {}
+                        },
+                        {
+                          "id": "recommended-entity-2",
+                          "labels": [
+                            "sc:Dataset"
+                          ],
+                          "properties": {}
+                        }
+                      ],
+                      "edges": [
+                        {
+                          "from": "user-session-123",
+                          "to": "task-rec-001",
+                          "labels": [
+                            "request"
+                          ]
+                        },
+                        {
+                          "from": "task-rec-001",
+                          "to": "pattern-ds-recs",
+                          "labels": [
+                            "is_accomplished_by"
+                          ]
+                        },
+                        {
+                          "from": "pattern-ds-recs",
+                          "to": "operator-recommender",
+                          "labels": [
+                            "consist_of"
+                          ]
+                        },
+                        {
+                          "from": "seed-dataset-001",
+                          "to": "operator-recommender",
+                          "labels": [
+                            "input"
+                          ]
+                        },
+                        {
+                          "from": "operator-recommender",
+                          "to": "recommended-entity-1",
+                          "labels": [
+                            "output"
+                          ],
+                          "properties": {
+                            "rank": 1
+                          }
+                        },
+                        {
+                          "from": "operator-recommender",
+                          "to": "recommended-entity-2",
+                          "labels": [
+                            "output"
+                          ],
+                          "properties": {
+                            "rank": 2
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "metadata": {}
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authorization Failure",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Insufficient Permissions": {
+                    "summary": "Authorization Failure",
+                    "description": "The caller lacks the required role or the dg_ds-browse grant on the dataset.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "FORBIDDEN",
+                      "visibility": "user",
+                      "message": "Insufficient permissions for the requested entity_id.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed AP Graph",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Missing Edge": {
+                    "summary": "Malformed AP - Missing Input Edge",
+                    "description": "Raised when the operator has no outgoing 'input' edge pointing to the seed dataset ID.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "INVALID_REQUEST",
+                      "visibility": "user",
+                      "message": "Malformed AP Graph: No input dataset linked to the Recommender Operator. Expected edge direction: Operator --input--> seed dataset.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  },
+                  "Operator Missing": {
+                    "summary": "Malformed AP - Missing Operator",
+                    "description": "Raised when the DatasetRecommender_Operator node is completely missing from the graph.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "INVALID_REQUEST",
+                      "visibility": "user",
+                      "message": "Malformed AP Graph: Operator 'DatasetRecommender_Operator' not found.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Server Error": {
+                    "summary": "Internal Server Error",
+                    "description": "An unexpected server-side error occurred. Details are logged under the correlationId.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "INTERNAL_ERROR",
+                      "visibility": "system",
+                      "message": "An unexpected error occurred. Please try again later.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/dataset-recsys/mathe/recommend/documents": {
+      "post": {
+        "tags": [
+          "MathE Recommendation Service"
+        ],
+        "summary": "Get document material recommendations for a math question",
+        "description": "Given a MathE question ID, return a list of recommended document teaching materials.\n\nWhen there is nothing to recommend, the response is `200` with an empty\n`recommendations` list. This covers an unknown question ID, a question whose\ntopic and subtopic have no eligible materials, and a pool in which no material\nhas a ranking signal.",
+        "operationId": "get_document_recommendations_dataset_recsys_mathe_recommend_documents_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatheRecsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatheRecsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/dataset-recsys/mathe/recommend/videos": {
+      "post": {
+        "tags": [
+          "MathE Recommendation Service"
+        ],
+        "summary": "Get video recommendations for a math question",
+        "description": "Given a MathE question ID, return video lessons and reviews from its curricular pool.\n\nWhen there is nothing to recommend, the response is `200` with an empty\n`recommendations` list. This covers an unknown question ID, a question whose\ntopic and subtopic have no eligible videos, and a pool in which no video has a\nranking signal.",
+        "operationId": "get_video_recommendations_dataset_recsys_mathe_recommend_videos_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatheRecsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatheRecsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/dataset-recsys/mathe/sync": {
+      "post": {
+        "tags": [
+          "MathE Recommendation Service"
+        ],
+        "summary": "Sync Data",
+        "description": "Triggers the incremental sync, OCR, and embedding process.\nNew materials are embedded and linked, and materials no longer in the\ncatalog are removed. Materials already stored are skipped; use\n/sync/rebuild to re-embed everything.",
+        "operationId": "sync_data_dataset_recsys_mathe_sync_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/dataset-recsys/mathe/sync/rebuild": {
+      "post": {
+        "tags": [
+          "MathE Recommendation Service"
+        ],
+        "summary": "Rebuild Catalog",
+        "description": "Triggers a full rebuild: sync, re-OCR of every document, transcription of\npending videos, and re-embedding of every completed material, replacing the\nstored document and video collections. Use /sync for the cheaper incremental update.\nUses BackgroundTasks so the API returns immediately.",
+        "operationId": "rebuild_catalog_dataset_recsys_mathe_sync_rebuild_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MatheDatasetSources"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Sources"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/dataset-recsys/mathe/status": {
+      "get": {
+        "tags": [
+          "MathE Recommendation Service"
+        ],
+        "summary": "Get Status",
+        "description": "Returns the current MathE sync status and metadata about the materials being processed.",
+        "operationId": "get_status_dataset_recsys_mathe_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/dataset-recsys/dataset/status": {
+      "post": {
+        "tags": [
+          "DataGEMS Dataset Management"
+        ],
+        "summary": "Check the status of a dataset addition",
+        "description": "Reports the state of a dataset addition started with `/dataset/add`.\n\nStates: `running`, `succeeded`, `already_indexed`, `failed`, `indexed` (present in the recommender, no recent job known to this instance), `not_found`.\n\nJob history is kept in memory per service instance and is lost on restart. When no job is known, the endpoint falls back to checking whether the dataset exists in the index.",
+        "operationId": "dataset_status_dataset_recsys_dataset_status_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The dataset identifier to check.",
+              "title": "Entity Id"
+            },
+            "description": "The dataset identifier to check."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current status",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "examples": {
+                  "Running": {
+                    "value": {
+                      "entity_id": "ds_123",
+                      "state": "running",
+                      "indexed": true,
+                      "started_at": "2026-12-04T12:47:51+00:00"
+                    }
+                  },
+                  "Succeeded": {
+                    "value": {
+                      "entity_id": "ds_123",
+                      "state": "succeeded",
+                      "indexed": true,
+                      "seconds": 94.2
+                    }
+                  },
+                  "Failed": {
+                    "value": {
+                      "entity_id": "ds_123",
+                      "state": "failed",
+                      "indexed": false,
+                      "error": "UpstreamServiceError"
+                    }
+                  },
+                  "Indexed": {
+                    "value": {
+                      "entity_id": "ds_123",
+                      "state": "indexed",
+                      "indexed": true
+                    }
+                  },
+                  "Not Found": {
+                    "value": {
+                      "entity_id": "ds_123",
+                      "state": "not_found",
+                      "indexed": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Invalid Token": {
+                    "summary": "Invalid or Missing Token",
+                    "description": "The Bearer token is missing, invalid or expired.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "AUTHENTICATION_REQUIRED",
+                      "visibility": "user",
+                      "message": "Not authenticated",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Access Denied": {
+                    "summary": "Authorization Failure",
+                    "description": "The caller lacks the required role or the dg_ds-browse grant on the dataset.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "FORBIDDEN",
+                      "visibility": "user",
+                      "message": "Insufficient permissions for the requested entity_id.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Missing Entity ID": {
+                    "summary": "Validation Error - Missing Entity ID",
+                    "description": "A required query parameter or body field is missing or invalid.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "VALIDATION_ERROR",
+                      "visibility": "user",
+                      "message": "The request is invalid. See context.errors for the fields to fix.",
+                      "context": {
+                        "errors": [
+                          {
+                            "field": "query.entity_id",
+                            "message": "Field required"
+                          }
+                        ]
+                      },
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "System Failure": {
+                    "summary": "Internal Server Error",
+                    "description": "An unexpected server-side error occurred. Details are logged under the correlationId.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "INTERNAL_ERROR",
+                      "visibility": "system",
+                      "message": "An unexpected error occurred. Please try again later.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dataset-recsys/dataset/add": {
+      "post": {
+        "tags": [
+          "DataGEMS Dataset Management"
+        ],
+        "summary": "Add a dataset",
+        "description": "Adds a dataset to the DataGEMS recommender.\n\nThe service retrieves the dataset metadata, builds its embedding, stores it in the vector database, and updates the recommendation index. If the dataset already exists, the request is ignored to avoid duplicate entries.",
+        "operationId": "add_dataset_dataset_recsys_dataset_add_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The dataset identifier to add.",
+              "title": "Entity Id"
+            },
+            "description": "The dataset identifier to add."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dataset processed successfully",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "status": "success",
+                  "message": "Dataset ds_123 successfully added and recommendations updated."
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - Invalid or missing token",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Invalid Token": {
+                    "summary": "Invalid or Missing Token",
+                    "description": "The Bearer token is missing, invalid or expired.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "AUTHENTICATION_REQUIRED",
+                      "visibility": "user",
+                      "message": "Not authenticated",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - Insufficient permissions",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Access Denied": {
+                    "summary": "Authorization Failure",
+                    "description": "The caller lacks the required role or the dg_ds-browse grant on the dataset.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "FORBIDDEN",
+                      "visibility": "user",
+                      "message": "Insufficient permissions for the requested entity_id.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Missing Entity ID": {
+                    "summary": "Validation Error - Missing Entity ID",
+                    "description": "A required query parameter or body field is missing or invalid.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "VALIDATION_ERROR",
+                      "visibility": "user",
+                      "message": "The request is invalid. See context.errors for the fields to fix.",
+                      "context": {
+                        "errors": [
+                          {
+                            "field": "query.entity_id",
+                            "message": "Field required"
+                          }
+                        ]
+                      },
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found - Dataset not found in external source",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Dataset Not Found": {
+                    "summary": "Dataset Not Found",
+                    "description": "The dataset is not in the recommender (or MoMa), or the caller cannot see it.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "DATASET_NOT_FOUND",
+                      "visibility": "user",
+                      "message": "The dataset does not exist or is not accessible.",
+                      "context": {
+                        "datasetId": "ds_123"
+                      },
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "424": {
+            "description": "Failed Dependency - MoMa or the SCAYLE model service failed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Called Service Failed": {
+                    "summary": "Called Service Failed",
+                    "description": "A service this API calls (MoMa, SCAYLE, the Gateway) returned an error. Its error object is in causes; the last entry is the initial cause.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "MOMA_ERROR",
+                      "visibility": "system",
+                      "message": "MoMa returned an error.",
+                      "context": {
+                        "service": "MoMa",
+                        "statusCode": 503
+                      },
+                      "causes": [
+                        {
+                          "source": "moma",
+                          "code": "STORE_UNAVAILABLE",
+                          "visibility": "system",
+                          "message": "Graph store unavailable.",
+                          "statusCode": 503
+                        }
+                      ],
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "System Failure": {
+                    "summary": "Internal Server Error",
+                    "description": "An unexpected server-side error occurred. Details are logged under the correlationId.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "INTERNAL_ERROR",
+                      "visibility": "system",
+                      "message": "An unexpected error occurred. Please try again later.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dataset-recsys/dataset/update_metadata": {
+      "post": {
+        "tags": [
+          "DataGEMS Dataset Management"
+        ],
+        "summary": "Update dataset metadata",
+        "description": "Refreshes a dataset's metadata in the DataGEMS recommender.\n\nThe service retrieves the latest dataset metadata from MoMa,\nremoves the existing dataset entry and its recommendation references,\nand re-adds it using the updated metadata.\n\nThe MoMa lookup runs during the request, so 404 and 424 errors are returned directly.\nThe removal and re-add run in the background: poll `/dataset/status` until the state is\n`succeeded` or `failed`.",
+        "operationId": "update_dataset_metadata_dataset_recsys_dataset_update_metadata_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The unique identifier of the dataset to update.",
+              "title": "Entity Id"
+            },
+            "description": "The unique identifier of the dataset to update."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Update accepted; poll /dataset/status for the result",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "examples": {
+                  "Accepted": {
+                    "value": {
+                      "status": "accepted",
+                      "message": "Dataset ds_123 metadata is being updated."
+                    }
+                  },
+                  "In Progress": {
+                    "value": {
+                      "status": "in_progress",
+                      "message": "Dataset ds_123 is already being processed."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Dataset not found in the recommendation engine",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Dataset Not Found": {
+                    "summary": "Dataset Not Found",
+                    "description": "The dataset is not in the recommender (or MoMa), or the caller cannot see it.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "DATASET_NOT_FOUND",
+                      "visibility": "user",
+                      "message": "The dataset does not exist or is not accessible.",
+                      "context": {
+                        "datasetId": "ds_123"
+                      },
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "424": {
+            "description": "Failed Dependency - MoMa or the SCAYLE model service failed",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Called Service Failed": {
+                    "summary": "Called Service Failed",
+                    "description": "A service this API calls (MoMa, SCAYLE, the Gateway) returned an error. Its error object is in causes; the last entry is the initial cause.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "MOMA_ERROR",
+                      "visibility": "system",
+                      "message": "MoMa returned an error.",
+                      "context": {
+                        "service": "MoMa",
+                        "statusCode": 503
+                      },
+                      "causes": [
+                        {
+                          "source": "moma",
+                          "code": "STORE_UNAVAILABLE",
+                          "visibility": "system",
+                          "message": "Graph store unavailable.",
+                          "statusCode": 503
+                        }
+                      ],
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dataset-recsys/dataset/remove": {
+      "post": {
+        "tags": [
+          "DataGEMS Dataset Management"
+        ],
+        "summary": "Remove a dataset",
+        "description": "Removes a dataset from the DataGEMS recommender.\n\nThe service deletes the dataset embedding, removes its recommendation list, removes the dataset from the recommendation index, and cleans references to it from other recommendation lists.",
+        "operationId": "remove_dataset_dataset_recsys_dataset_remove_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The unique identifier of the dataset to be removed.",
+              "title": "Entity Id"
+            },
+            "description": "The unique identifier of the dataset to be removed."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Dataset removed successfully",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "status": "success",
+                  "message": "Dataset ds_123 removed."
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Dataset Not Found": {
+                    "summary": "Dataset Not Found",
+                    "description": "The dataset is not in the recommender (or MoMa), or the caller cannot see it.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "DATASET_NOT_FOUND",
+                      "visibility": "user",
+                      "message": "The dataset does not exist or is not accessible.",
+                      "context": {
+                        "datasetId": "ds_123"
+                      },
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dataset-recsys/dataset/exist": {
+      "post": {
+        "tags": [
+          "DataGEMS Dataset Management"
+        ],
+        "summary": "Check dataset existence",
+        "description": "Checks whether one or more datasets are currently registered in the DataGEMS recommendation index.\n\nThe endpoint receives a list of dataset IDs and returns a mapping from each ID to a boolean value indicating whether it exists in the recommender.\n\nAny user with the `dg_user` role may call it. Admin, curator and system callers see every dataset. For other users, a dataset is reported as existing only if they hold a `dg_ds-browse` grant on it; IDs without that grant are reported as `false`, so the response never reveals datasets the caller cannot browse.",
+        "operationId": "check_existence_dataset_recsys_dataset_exist_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "title": "Entity Ids",
+                "description": "A list of dataset IDs to verify."
+              },
+              "example": [
+                "ds_123",
+                "ds_456"
+              ]
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Existence check successful",
+            "content": {
+              "application/json": {
+                "schema": {},
+                "example": {
+                  "ds_123": true,
+                  "ds_456": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - Invalid or missing token",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Invalid Token": {
+                    "summary": "Invalid or Missing Token",
+                    "description": "The Bearer token is missing, invalid or expired.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "AUTHENTICATION_REQUIRED",
+                      "visibility": "user",
+                      "message": "Not authenticated",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - Insufficient permissions",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Access Denied": {
+                    "summary": "Authorization Failure",
+                    "description": "The caller lacks the required role or the dg_ds-browse grant on the dataset.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "FORBIDDEN",
+                      "visibility": "user",
+                      "message": "Insufficient permissions for the requested entity_id.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error - Missing or empty list",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "Invalid Request": {
+                    "summary": "Invalid Request",
+                    "description": "The request is well-formed but its content is invalid.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "INVALID_REQUEST",
+                      "visibility": "user",
+                      "message": "Entity ID is required.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "System Failure": {
+                    "summary": "Internal Server Error",
+                    "description": "An unexpected server-side error occurred. Details are logged under the correlationId.",
+                    "value": {
+                      "source": "dataset-recsys",
+                      "code": "INTERNAL_ERROR",
+                      "visibility": "system",
+                      "message": "An unexpected error occurred. Please try again later.",
+                      "correlationId": "00000000-0000-4000-8000-000000000003"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
+    "/dataset-recsys/health": {
+      "get": {
+        "tags": [
+          "Service Health",
+          "Service Health"
+        ],
+        "summary": "Health check",
+        "description": "Check if the API and its Qdrant database are responsive.",
+        "operationId": "health_check_dataset_recsys_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dataset-recsys/": {
+      "get": {
+        "tags": [
+          "Service Health",
+          "Service Health"
+        ],
+        "summary": "Root endpoint",
+        "description": "Root endpoint to verify that the service is running.",
+        "operationId": "root_dataset_recsys__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dataset-recsys/debug/schema": {
+      "get": {
+        "tags": [
+          "Service Health",
+          "Service Health"
+        ],
+        "summary": "Get database schema",
+        "description": "Retrieve the database schema for the embedding storage. Restricted to `dg_admin` and `dg_system`.",
+        "operationId": "get_schema_dataset_recsys_debug_schema_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "MatheDatasetSources": {
+        "properties": {
+          "document_dataset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Dataset Id"
+          },
+          "relational_dataset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Relational Dataset Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_dataset_id",
+          "relational_dataset_id"
+        ],
+        "title": "MatheDatasetSources"
+      },
+      "MatheRecommendation": {
+        "properties": {
+          "material_id": {
+            "type": "string",
+            "title": "Material Id",
+            "description": "The recommended MathE material ID"
+          }
+        },
+        "type": "object",
+        "required": [
+          "material_id"
+        ],
+        "title": "MatheRecommendation"
+      },
+      "MatheRecsRequest": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "title": "Question",
+            "description": "The math question in LaTeX format",
+            "examples": [
+              "\\int x^2 dx"
+            ]
+          },
+          "question_id": {
+            "type": "string",
+            "title": "Question Id",
+            "description": "The ID of the question to use as a seed",
+            "examples": [
+              "6"
+            ]
+          },
+          "n": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "N",
+            "description": "Number of materials to return",
+            "default": 10
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "question_id"
+        ],
+        "title": "MatheRecsRequest"
+      },
+      "MatheRecsResponse": {
+        "properties": {
+          "question_id": {
+            "type": "string",
+            "title": "Question Id",
+            "description": "The MathE question ID used to generate the recommendations"
+          },
+          "recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/MatheRecommendation"
+            },
+            "type": "array",
+            "title": "Recommendations",
+            "description": "List of recommended MathE materials"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question_id",
+          "recommendations"
+        ],
+        "title": "MatheRecsResponse"
+      },
+      "Recommendation": {
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "title": "Entity Id",
+            "description": "The recommended entity ID"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entity_id"
+        ],
+        "title": "Recommendation"
+      },
+      "RecsResponse": {
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "title": "Entity Id",
+            "description": "The ID of the entity for which we want recommendations"
+          },
+          "recommendations": {
+            "items": {
+              "$ref": "#/components/schemas/Recommendation"
+            },
+            "type": "array",
+            "title": "Recommendations",
+            "description": "List of recommendations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entity_id",
+          "recommendations"
+        ],
+        "title": "RecsResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "OAuth2PasswordBearer": {
+        "type": "oauth2",
+        "flows": {
+          "password": {
+            "scopes": {},
+            "tokenUrl": "token"
+          }
+        }
+      }
+    }
+  }
+}

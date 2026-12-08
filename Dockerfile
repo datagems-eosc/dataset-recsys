@@ -18,6 +18,11 @@ RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/wh
 
 COPY pyproject.toml poetry.lock ./
 
+# poetry-dynamic-versioning reads the package version from git, but the build
+# context has no .git and the image has no git. The image reports APP_VERSION
+# (set below) instead, so skip the git lookup.
+ENV POETRY_DYNAMIC_VERSIONING_BYPASS=0.0.0
+
 RUN poetry config virtualenvs.create false && \
   poetry install --only main --no-interaction --no-ansi --no-root
 

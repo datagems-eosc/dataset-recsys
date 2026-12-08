@@ -1,11 +1,19 @@
-"""Verify and publish the source datasets of the shared MathE catalog."""
+"""Verify and publish the source datasets of the shared MathE catalog.
+
+The binding also records where the MathE mirror database lives. That location
+is read from MoMa, from the ``dg:DatabaseConnection`` node of the registered
+relational dataset, every time a sync is accepted, so deployments do not have
+to configure the database host, port or name.
+"""
 
 import hashlib
 import json
 import logging
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from threading import Lock
+from typing import Any
 from urllib.parse import unquote, urlsplit
 from uuid import UUID
 
@@ -13,7 +21,12 @@ from pydantic import BaseModel, ValidationError, model_validator
 
 from dataset_recsys.errors import ServiceError
 from dataset_recsys.ingestion.moma_dataset import MomaDataset
-from dataset_recsys.storage.mathe_mirror_client import mathe_mirror_location
+from dataset_recsys.storage.mathe_mirror_client import (
+    MirrorLocation,
+    env_override_active,
+    mathe_mirror_location,
+    set_active_mirror_location,
+)
 from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 from dataset_recsys.utils.mathe_syncer import MathE_Syncer
 from dataset_recsys.workflows.mathe_sync_pipeline import (
@@ -23,6 +36,10 @@ from dataset_recsys.workflows.mathe_sync_pipeline import (
 
 logger = logging.getLogger(__name__)
 _sync_lock = Lock()
+
+# Tables the recommender reads; the relational dataset must list both.
+REQUIRED_MIRROR_TABLES = ("platform_materials", "platform__sna__questions")
+_POSTGRES_SCHEMES = {"postgresql", "postgres"}
 
 
 class MatheDatasetSources(BaseModel):
@@ -46,10 +63,46 @@ class MatheDatasetSources(BaseModel):
 class MatheCatalogBinding:
     sources: MatheDatasetSources
     source_key: str
+    # Mirror database location read from MoMa. None only for a binding stored
+    # before locations came from MoMa; the next sync fills it in.
+    location: MirrorLocation | None = None
+    # The stored binding seen when this one was prepared, used to detect a
+    # concurrent change before the sync worker writes.
+    observed: Any = field(default=None, compare=False, repr=False)
+    # True when no usable binding existed for these sources (first registration
+    # or re-registration over a stale binding): published only after a rebuild.
+    registering: bool = field(default=False, compare=False)
+
+    def to_stored(self) -> dict[str, Any]:
+        stored: dict[str, Any] = {
+            **self.sources.model_dump(mode="json"),
+            "source_key": self.source_key,
+        }
+        if self.location is not None:
+            stored["mirror"] = self.location.as_dict()
+        return stored
 
 
-def _binding_source_key(document_root: Path) -> str:
-    parts = (str(document_root.resolve()), *mathe_mirror_location())
+def _binding_source_key(document_root: Path, location: MirrorLocation) -> str:
+    parts = (
+        str(document_root.resolve()),
+        location.host,
+        location.port,
+        location.dbname,
+        location.schema,
+    )
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def _legacy_source_key(document_root: Path) -> str:
+    """Key of bindings stored when the location came only from the environment."""
+    parts = (
+        str(document_root.resolve()),
+        os.getenv("DATAGEMS_POSTGRES_HOST", "localhost"),
+        os.getenv("DATAGEMS_POSTGRES_PORT", "5432"),
+        os.getenv("DB_DS_NAME", "postgres"),
+        os.getenv("DATAGEMS_POSTGRES_SCHEMA", "public"),
+    )
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
@@ -67,7 +120,71 @@ def _archive_matches(archive: str, document_root: Path) -> bool:
     return ".." not in parts and len(parts) >= 2 and root.parts[-len(parts):] == parts
 
 
-def _verify_sources(sources: MatheDatasetSources, document_root: Path, token: str) -> None:
+def database_location_from_graph(nodes: list[dict]) -> MirrorLocation | None:
+    """Read the mirror location from a MoMa relational dataset graph.
+
+    The host, port and database come from the ``dg:DatabaseConnection`` node's
+    ``contentUrl`` (``postgresql://host:port/dbname``). The schema comes from the
+    table nodes, whose ``contentUrl`` is ``dbname.schema.table``. Returns None
+    when the graph has no single, well-formed connection, or does not list every
+    required table in one schema of that database.
+    """
+    urls = {
+        node["properties"].get("contentUrl")
+        for node in nodes
+        if "dg:DatabaseConnection" in node["labels"]
+    }
+    if len(urls) != 1:
+        return None
+    url = urls.pop()
+    if not isinstance(url, str):
+        return None
+    parts = urlsplit(url.strip())
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    dbname = unquote(parts.path).lstrip("/")
+    if (
+        parts.scheme not in _POSTGRES_SCHEMES
+        or not parts.hostname
+        or parts.username
+        or parts.password
+        or parts.query
+        or parts.fragment
+        or not dbname
+        or "/" in dbname
+    ):
+        return None
+
+    tables_by_schema: dict[str, set[str]] = {}
+    for node in nodes:
+        ref = node["properties"].get("contentUrl")
+        if "cr:FileObject" not in node["labels"] or not isinstance(ref, str):
+            continue
+        ref_parts = ref.split(".")
+        if len(ref_parts) == 3 and ref_parts[0] == dbname:
+            tables_by_schema.setdefault(ref_parts[1], set()).add(ref_parts[2])
+    schemas = [
+        schema
+        for schema, tables in tables_by_schema.items()
+        if set(REQUIRED_MIRROR_TABLES) <= tables
+    ]
+    if len(schemas) != 1:
+        return None
+
+    return MirrorLocation(
+        host=parts.hostname,
+        port=str(port or 5432),
+        dbname=dbname,
+        schema=schemas[0],
+    )
+
+
+def _verify_sources(
+    sources: MatheDatasetSources, document_root: Path, token: str
+) -> MirrorLocation:
+    """Check both datasets against MoMa and return the mirror database location."""
     moma = MomaDataset(user_token=token)
     document_id = str(sources.document_dataset_id)
     documents = moma.get_dataset_graph(document_id)
@@ -75,42 +192,59 @@ def _verify_sources(sources: MatheDatasetSources, document_root: Path, token: st
     archive = root["properties"].get("archivedAt")
 
     relational = moma.get_dataset_graph(str(sources.relational_dataset_id))
-    _, _, database, schema = mathe_mirror_location()
-    required_refs = {
-        f"{database}.{schema}.{table}"
-        for table in ("platform_materials", "platform__sna__questions")
-    }
-    file_refs = {
-        ref
-        for node in relational
-        if "cr:FileObject" in node["labels"]
-        and isinstance(ref := node["properties"].get("contentUrl"), str)
-    }
+    location = database_location_from_graph(relational)
     if (
         not isinstance(archive, str)
         or not _archive_matches(archive, document_root)
-        or not any("RelationalDatabase" in node["labels"] for node in relational)
-        or not required_refs.issubset(file_refs)
+        or location is None
     ):
         raise ServiceError(
             422, "INVALID_REQUEST", "The MoMa datasets do not match the MathE source locations.", "user"
         )
+    return location
+
+
+def _parse_binding(raw: Any, document_root: Path, *, allow_legacy: bool) -> MatheCatalogBinding:
+    """Validate a stored binding; raises ServiceError(503) when it is unusable."""
+    try:
+        sources = MatheDatasetSources.model_validate(raw)
+        source_key = raw["source_key"]
+        mirror = raw.get("mirror")
+        location = None if mirror is None else MirrorLocation(**mirror)
+    except (AttributeError, KeyError, TypeError, ValidationError):
+        raise ServiceError(503, "SERVICE_UNAVAILABLE", "The MathE catalog source binding is invalid.")
+
+    if location is not None:
+        if source_key != _binding_source_key(document_root, location):
+            raise ServiceError(503, "SERVICE_UNAVAILABLE", "The MathE catalog source binding is invalid.")
+        return MatheCatalogBinding(sources, source_key, location, observed=raw)
+
+    # Stored before the location came from MoMa.
+    if allow_legacy:
+        return MatheCatalogBinding(sources, source_key, None, observed=raw)
+    if env_override_active() and source_key == _legacy_source_key(document_root):
+        return MatheCatalogBinding(sources, source_key, mathe_mirror_location(), observed=raw)
+    raise ServiceError(
+        503,
+        "SERVICE_UNAVAILABLE",
+        "The MathE catalog binding has no database location; run /dataset-recsys/mathe/sync to read it from MoMa.",
+    )
 
 
 def read_mathe_catalog_sources(
     qdrant: QdrantStorageClient, document_root: Path
 ) -> MatheCatalogBinding | None:
-    """Read the binding for the active collection and configured sources."""
-    binding = qdrant.get_mathe_source_binding()
-    if binding is None:
+    """Read the binding for the active collection and configured sources.
+
+    The binding's MoMa location becomes the mirror location of this process.
+    """
+    raw = qdrant.get_mathe_source_binding()
+    if raw is None:
         return None
-    try:
-        source_key = _binding_source_key(document_root)
-        if binding["source_key"] == source_key:
-            return MatheCatalogBinding(MatheDatasetSources.model_validate(binding), source_key)
-    except (KeyError, TypeError, ValidationError):
-        pass
-    raise ServiceError(503, "SERVICE_UNAVAILABLE", "The MathE catalog source binding is invalid.")
+    binding = _parse_binding(raw, document_root, allow_legacy=False)
+    if raw.get("mirror") is not None:
+        set_active_mirror_location(binding.location)
+    return binding
 
 
 def prepare_mathe_sync(
@@ -119,30 +253,38 @@ def prepare_mathe_sync(
     sources: MatheDatasetSources | None,
     token: str,
 ) -> MatheCatalogBinding:
-    """Validate registration before accepting a rebuild or incremental sync."""
-    try:
-        current = read_mathe_catalog_sources(qdrant, document_root)
-    except ServiceError:
-        if sources is None:
-            raise
-        # The stored binding no longer matches the configured source locations
-        # (e.g. MATHE_PATH or the mirror database moved). An admin may re-register
-        # by supplying the sources again; they are re-verified against MoMa below.
-        logger.warning("Re-registering MathE sources over a stale catalog binding")
-        current = None
-    if current is None:
-        if sources is None:
-            raise ServiceError(
-                409, "MATHE_CATALOG_UNBOUND", "Register the MathE source datasets with a full rebuild.", "user"
-            )
-        source_key = _binding_source_key(document_root)
-        _verify_sources(sources, document_root, token)
-        return MatheCatalogBinding(sources, source_key)
-    if sources is not None and current.sources != sources:
+    """Validate registration and read the mirror location before accepting a sync."""
+    raw = qdrant.get_mathe_source_binding()
+    current = None
+    if raw is not None:
+        try:
+            current = _parse_binding(raw, document_root, allow_legacy=True)
+        except ServiceError:
+            if sources is None:
+                raise
+            # The stored binding no longer matches the configured source locations
+            # (e.g. MATHE_PATH moved). An admin may re-register by supplying the
+            # sources again; they are re-verified against MoMa below.
+            logger.warning("Re-registering MathE sources over a stale catalog binding")
+    if current is None and sources is None:
+        raise ServiceError(
+            409, "MATHE_CATALOG_UNBOUND", "Register the MathE source datasets with a full rebuild.", "user"
+        )
+    if current is not None and sources is not None and current.sources != sources:
         raise ServiceError(
             409, "MATHE_CATALOG_SOURCE_CONFLICT", "The MathE index is already bound to different datasets.", "user"
         )
-    return current
+
+    chosen = current.sources if current is not None else sources
+    # Re-read on every sync so a moved database is picked up from MoMa.
+    location = _verify_sources(chosen, document_root, token)
+    return MatheCatalogBinding(
+        chosen,
+        _binding_source_key(document_root, location),
+        location,
+        observed=raw,
+        registering=current is None,
+    )
 
 
 def run_bound_mathe_sync(
@@ -153,39 +295,59 @@ def run_bound_mathe_sync(
     *,
     full: bool,
 ) -> None:
-    """Serialize writes in the sync worker and publish a binding after a rebuild."""
+    """Serialize writes in the sync worker and publish the binding when it changes.
+
+    A new registration is published only after a successful rebuild. For an
+    existing registration, a new MoMa location (or one missing from an older
+    binding) is published before the sync, so the sync and the API use it.
+    """
     if not _sync_lock.acquire(blocking=False):
         logger.info("A MathE catalog sync is already running")
         return
     try:
-        if binding.source_key != _binding_source_key(document_root):
+        if binding.location is None or binding.source_key != _binding_source_key(
+            document_root, binding.location
+        ):
             logger.error("MathE source locations changed before the scheduled sync")
             return
-        try:
-            current = read_mathe_catalog_sources(qdrant, document_root)
-        except ServiceError:
-            if not full:
-                raise
-            current = None  # stale binding being replaced by a verified re-registration
-        if current != binding and (current is not None or not full):
+        stored = qdrant.get_mathe_source_binding()
+        if stored != binding.observed:
             logger.error("MathE catalog binding changed before the scheduled sync")
             return
-        if not full:
-            run_incremental_mathe_pipeline(syncer, qdrant_client=qdrant)
+        if binding.registering and not full:
+            logger.error("MathE sources can only be registered by a full rebuild")
             return
-        result = run_full_mathe_pipeline(
-            syncer, qdrant_client=qdrant, require_video_registry=current is None
-        )
-        if current is None and result["status"] == "completed":
-            try:
-                if binding.source_key != _binding_source_key(document_root):
-                    raise RuntimeError("MathE source locations changed during the rebuild")
-                qdrant.publish_mathe_source_binding(
-                    {**binding.sources.model_dump(mode="json"), "source_key": binding.source_key}
-                )
-            except Exception:
-                syncer.save_sync_status({**syncer.get_sync_status(), "sync_status": "failed"})
-                logger.exception("Could not publish the MathE catalog binding")
-                raise
+
+        set_active_mirror_location(binding.location)
+        desired = binding.to_stored()
+
+        if binding.registering:
+            result = run_full_mathe_pipeline(
+                syncer, qdrant_client=qdrant, require_video_registry=True
+            )
+            if result["status"] == "completed":
+                try:
+                    if binding.source_key != _binding_source_key(document_root, binding.location):
+                        raise RuntimeError("MathE source locations changed during the rebuild")
+                    qdrant.publish_mathe_source_binding(desired)
+                except Exception:
+                    syncer.save_sync_status({**syncer.get_sync_status(), "sync_status": "failed"})
+                    logger.exception("Could not publish the MathE catalog binding")
+                    raise
+            return
+
+        if stored != desired:
+            qdrant.publish_mathe_source_binding(desired)
+            logger.info(
+                "Updated the MathE mirror location from MoMa: %s:%s/%s (schema %s)",
+                binding.location.host,
+                binding.location.port,
+                binding.location.dbname,
+                binding.location.schema,
+            )
+        if full:
+            run_full_mathe_pipeline(syncer, qdrant_client=qdrant, require_video_registry=False)
+        else:
+            run_incremental_mathe_pipeline(syncer, qdrant_client=qdrant)
     finally:
         _sync_lock.release()

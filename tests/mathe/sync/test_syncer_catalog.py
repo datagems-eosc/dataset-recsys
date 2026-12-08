@@ -11,8 +11,7 @@ from dataset_recsys.storage import mathe_mirror_client
 from tests.mathe.sync.syncer_helpers import LEGACY_SYNC_SCHEMA
 
 
-def test_syncer_passes_configured_schema_to_mathe_client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATAGEMS_POSTGRES_SCHEMA", "mathe_dev")
+def test_syncer_leaves_the_mirror_location_to_the_client(tmp_path, monkeypatch):
     syncer = mathe_syncer_module.MathE_Syncer(base_dir=tmp_path)
     client = object()
     captured = {}
@@ -24,10 +23,13 @@ def test_syncer_passes_configured_schema_to_mathe_client(tmp_path, monkeypatch):
     monkeypatch.setattr(mathe_syncer_module, "MatheMirrorClient", fake_mathe_client)
 
     assert syncer._get_mathe_client() is client
-    assert captured == {"schema": "mathe_dev"}
+    # The client resolves the location (overrides, then MoMa) itself.
+    assert captured == {}
 
 
 def test_mirror_client_uses_configured_schema_by_default(monkeypatch):
+    monkeypatch.setenv("DATAGEMS_POSTGRES_HOST", "localhost")
+    monkeypatch.setenv("DB_DS_NAME", "ds_mathe")
     monkeypatch.setenv("DATAGEMS_POSTGRES_SCHEMA", "mathe_dev")
     connection = MagicMock()
     monkeypatch.setattr(mathe_mirror_client.psycopg2, "connect", lambda **kwargs: connection)

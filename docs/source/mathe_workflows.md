@@ -143,8 +143,25 @@ or later. Use one active MathE sync worker for the shared index. When upgrading 
 existing index, complete initial registration before enabling user traffic.
 Browse checks use the bound relational ID for videos and both IDs for documents
 and combined status. Rebuilds and incremental syncs reuse the same binding.
-If `MATHE_PATH` or the mirror database location changes, the stored binding no
-longer matches. Sync returns `503`, as do reads by users with browse grants.
+The binding also records where the mirror database lives. On every `/sync` and
+`/sync/rebuild` the service reads the relational dataset's graph from MoMa (with
+the caller's token) and takes the host, port and database from its
+`dg:DatabaseConnection` node (`contentUrl`, e.g.
+`postgresql://172.16.59.5:30432/ds_mathe`) and the schema from its table nodes
+(`ds_mathe.public.platform_materials`). The request is rejected with `422` if
+there is not exactly one well-formed connection, or if the material and question
+tables are missing. When the location in MoMa differs from the stored one, the
+binding is updated before the sync runs, so the database can move without a
+redeployment or a rebuild. The API reads the location from the binding; the
+database username and password still come from `DB_DS_USER` and
+`DB_DS_PASSWORD`.
+
+A binding stored by an earlier version has no database location. A plain
+`/sync` adds it. Until then the API can only serve MathE requests if
+`DATAGEMS_POSTGRES_HOST` is still set.
+
+If `MATHE_PATH` changes, the stored binding no longer matches. Sync returns
+`503`, as do reads by users with browse grants.
 Users without browse grants receive `403`; admin and system reads bypass the
 binding check. Stop user traffic and retire any workers using the previous
 source locations before re-registering. An admin or system client re-registers
@@ -376,14 +393,22 @@ sync_status.json
 cookies.txt
 ```
 
-The PostgreSQL settings let the syncer read MathE platform material links:
+The syncer reads MathE platform material links from the mirror database. Its
+location comes from MoMa through the catalog binding (see above), so only the
+credentials are required:
+
+```text
+DB_DS_USER
+DB_DS_PASSWORD
+```
+
+Optional overrides, each replacing one field of the MoMa location. Use them for
+local runs through a port-forward; deployments leave them unset:
 
 ```text
 DATAGEMS_POSTGRES_HOST
 DATAGEMS_POSTGRES_PORT
 DB_DS_NAME
-DB_DS_USER
-DB_DS_PASSWORD
 DATAGEMS_POSTGRES_SCHEMA
 ```
 

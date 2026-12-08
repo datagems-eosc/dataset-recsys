@@ -23,7 +23,7 @@ from dataset_recsys.mathe_recommenders.precomputed_rankings import (
 from dataset_recsys.mathe_recommenders.video_pool_ranker import (
     recommend_videos_for_question,
 )
-from dataset_recsys.storage.mathe_mirror_client import MatheMirrorClient
+from dataset_recsys.storage.mathe_mirror_client import MatheMirrorClient, mathe_mirror_location
 from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 from dataset_recsys.utils.mathe_syncer import MathE_Syncer
 from dataset_recsys.workflows.mathe_catalog_binding import (
@@ -74,8 +74,23 @@ mathe_client: MatheMirrorClient | None = None
 qdrant_client: QdrantStorageClient | None = None
 
 def get_mathe_client() -> MatheMirrorClient:
+    """Return a mirror client for the current database location.
+
+    The location comes from environment overrides when set, otherwise from the
+    MoMa location stored in the catalog binding. A sync that finds a new
+    location in MoMa updates it, and the next call reconnects.
+    """
     global mathe_client
-    if mathe_client is None:
+    location = mathe_mirror_location()
+    if location is None:
+        if read_mathe_catalog_sources(get_qdrant_client(), MATHE_PATH) is None:
+            raise ServiceError(503, "SERVICE_UNAVAILABLE", "The MathE catalog is not registered.")
+        location = mathe_mirror_location()
+        if location is None:
+            raise ServiceError(503, "SERVICE_UNAVAILABLE", "The MathE database location is unknown.")
+    if mathe_client is None or mathe_client.location != location:
+        # A replaced client is not closed here: a request in another thread may
+        # still be using it. Its connection closes when it is garbage collected.
         mathe_client = MatheMirrorClient()
     return mathe_client
 

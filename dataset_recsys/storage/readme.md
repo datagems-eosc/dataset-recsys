@@ -132,3 +132,10 @@ in-memory mode, so it needs no server.
 `mathe_mirror_client.py` reads question and material metadata (topic, subtopic,
 keywords, material type) from the MathE mirror database. The recommender only
 reads from it.
+
+The database location is not configured per deployment. The MathE catalog
+binding (`workflows/mathe_catalog_binding.py`) reads it from MoMa, from the
+`dg:DatabaseConnection` node of the registered relational dataset, and stores it
+in Qdrant. The client uses that location unless `DATAGEMS_POSTGRES_HOST`,
+`DATAGEMS_POSTGRES_PORT`, `DB_DS_NAME` or `DATAGEMS_POSTGRES_SCHEMA` overrides a
+field. With neither, it raises `MirrorLocationUnknown` instead of guessing.

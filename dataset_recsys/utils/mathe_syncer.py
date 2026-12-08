@@ -137,9 +137,8 @@ class MathE_Syncer:
         return result.returncode == 0
 
     def _get_mathe_client(self) -> MatheMirrorClient:
-        return MatheMirrorClient(
-            schema=os.getenv("DATAGEMS_POSTGRES_SCHEMA", "public")
-        )
+        # Location: environment overrides, else the MoMa location from the binding.
+        return MatheMirrorClient()
 
     def _is_youtube_asset(self, link_value: str) -> bool:
         """Determines if the raw string input points to a video stream asset."""

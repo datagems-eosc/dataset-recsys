@@ -39,6 +39,3 @@ api_request_logs.db
 
 # Local setup notes 
 .mathe-dev-setup.md
-
-# Project-local Poetry plugins (installed via [tool.poetry.requires-plugins])
-.poetry/

@@ -1,5 +1,6 @@
 [project]
 name = "dataset-recsys"
+version = "1.1.0"
 description = "Dataset recommender for the DataGEMS project"
 authors = [
     { name = "Stavroula Eleftherakis", email = "selefth@yahoo.com" },
@@ -7,21 +8,10 @@ authors = [
 license = "MIT"
 readme = "README.md"
 requires-python = ">=3.11,<4.0"
-dynamic = ["version", "dependencies"]
+dynamic = ["dependencies"]
 
 [tool.poetry]
-# Placeholder: the real version comes from the latest git tag (vX.Y.Z)
-# via poetry-dynamic-versioning when the package is built.
 packages = [{ include = "dataset_recsys" }, { include = "recs_metrics" }]
-version = "0.0.0"
-
-[tool.poetry-dynamic-versioning]
-enable = true
-vcs = "git"
-style = "pep440"
-
-[tool.poetry.requires-plugins]
-poetry-dynamic-versioning = { version = ">=1.0.0,<2.0.0", extras = ["plugin"] }
 
 [[tool.poetry.source]]
 name = "pytorch-cpu"
@@ -91,5 +81,5 @@ markers = [
 ]
 
 [build-system]
-requires = ["poetry-core>=2.0.0,<3.0.0", "poetry-dynamic-versioning>=1.0.0,<2.0.0"]
-build-backend = "poetry_dynamic_versioning.backend"
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"

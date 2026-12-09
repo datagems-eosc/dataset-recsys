@@ -1,3 +1,5 @@
+import pytest
+
 from dataset_recsys.storage import mathe_mirror_client as mathe_mirror_client_module
 from dataset_recsys.storage.mathe_mirror_client import MatheMirrorClient
 
@@ -58,6 +60,7 @@ def test_client_uses_configured_schema(monkeypatch):
         fake_connect,
     )
 
+    monkeypatch.setenv("DATAGEMS_POSTGRES_HOST", "localhost")
     client = MatheMirrorClient(dbname="test_db", schema="mathe_dev")
 
     assert client.schema == "mathe_dev"
@@ -242,3 +245,60 @@ def test_document_details_and_metadata_by_ids_use_platform_ids():
     assert "m.id AS material_id" in metadata_query
     assert "AS material_redis_id" not in metadata_query
     assert client.conn.cursor_instance.executed_params == ([101],)
+
+
+def _capture_connect(monkeypatch):
+    connect_kwargs = {}
+
+    def fake_connect(**kwargs):
+        connect_kwargs.update(kwargs)
+        return FakeConnection()
+
+    monkeypatch.setattr(mathe_mirror_client_module.psycopg2, "connect", fake_connect)
+    return connect_kwargs
+
+
+MOMA_LOCATION = mathe_mirror_client_module.MirrorLocation(
+    host="172.16.59.5", port="30432", dbname="ds_mathe", schema="public"
+)
+
+
+def test_client_connects_to_the_moma_location(monkeypatch):
+    connect_kwargs = _capture_connect(monkeypatch)
+    mathe_mirror_client_module.set_active_mirror_location(MOMA_LOCATION)
+
+    client = MatheMirrorClient()
+
+    assert client.location == MOMA_LOCATION
+    assert (connect_kwargs["host"], connect_kwargs["port"], connect_kwargs["dbname"]) == (
+        "172.16.59.5",
+        "30432",
+        "ds_mathe",
+    )
+
+
+def test_environment_overrides_each_field_of_the_moma_location(monkeypatch):
+    connect_kwargs = _capture_connect(monkeypatch)
+    mathe_mirror_client_module.set_active_mirror_location(MOMA_LOCATION)
+    monkeypatch.setenv("DATAGEMS_POSTGRES_HOST", "localhost")
+    monkeypatch.setenv("DATAGEMS_POSTGRES_PORT", "6543")
+
+    client = MatheMirrorClient()
+
+    assert client.location == mathe_mirror_client_module.MirrorLocation(
+        host="localhost", port="6543", dbname="ds_mathe", schema="public"
+    )
+    assert connect_kwargs["host"] == "localhost"
+
+
+def test_client_refuses_to_guess_an_unknown_location(monkeypatch):
+    def fail_connect(**kwargs):
+        raise AssertionError("must not connect without a location")
+
+    monkeypatch.setattr(mathe_mirror_client_module.psycopg2, "connect", fail_connect)
+
+    assert mathe_mirror_client_module.mathe_mirror_location() is None
+
+
+    with pytest.raises(mathe_mirror_client_module.MirrorLocationUnknown):
+        MatheMirrorClient()

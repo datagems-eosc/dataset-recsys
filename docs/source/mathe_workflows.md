@@ -143,8 +143,25 @@ or later. Use one active MathE sync worker for the shared index. When upgrading 
 existing index, complete initial registration before enabling user traffic.
 Browse checks use the bound relational ID for videos and both IDs for documents
 and combined status. Rebuilds and incremental syncs reuse the same binding.
-In legacy mode, if `MATHE_PATH` or the mirror database location changes, the stored binding no
-longer matches. Sync returns `503`, as do reads by users with browse grants.
+The binding also records where the mirror database lives. On every `/sync` and
+`/sync/rebuild` the service reads the relational dataset's graph from MoMa (with
+the caller's token) and takes the host, port and database from its
+`dg:DatabaseConnection` node (`contentUrl`, e.g.
+`postgresql://<host>:<port>/<database>`) and the schema from its table nodes
+(`<database>.<schema>.platform_materials`). The request is rejected with `422` if
+there is not exactly one well-formed connection, or if the material and question
+tables are missing. When the location in MoMa differs from the stored one, the
+binding is updated before the sync runs, so the database can move without a
+redeployment or a rebuild. The API reads the location from the binding; the
+database username and password still come from `DB_DS_USER` and
+`DB_DS_PASSWORD`.
+
+A binding stored by an earlier version has no database location. A plain
+`/sync` adds it. Until then the API can only serve MathE requests if
+`DATAGEMS_POSTGRES_HOST` is still set.
+
+If `MATHE_PATH` changes, the stored binding no longer matches. Sync returns
+`503`, as do reads by users with browse grants.
 Users without browse grants receive `403`; admin and system reads bypass the
 binding check. Stop user traffic and retire any workers using the previous
 source locations before re-registering. An admin or system client re-registers
@@ -369,16 +386,14 @@ and its contents must be managed by trusted storage operators. The API and
 the precomputation CLI must see the same mount and mirror configuration.
 
 For an existing installation, keep `MATHE_PATH` during the transition. Add the
-mount setting, then submit the existing pair of dataset IDs to the full rebuild
-as an administrator or system client. The IDs and the fingerprint of the
-document directory and mirror must match the published binding. Once the
-rebuild completes and the binding contains the archive, remove `MATHE_PATH`.
+mount setting, then run a sync with the existing binding. MoMa must resolve to the same
+document directory. Once the binding contains the archive, remove `MATHE_PATH`.
 Subsequent reads and incremental syncs resolve the published archive locally.
-Removing the legacy setting first requires explicit registration before reads
-using the binding can resume. New installations can start with the mount alone.
+Keep the legacy setting until the archive has been published. New installations
+can start with the mount alone.
 
-The mirror connection still uses the configured PostgreSQL locator. Changing
-that locator changes the source fingerprint and requires separate migration.
+The mirror location follows the relational dataset in MoMa. A sync rejects a
+change to the document directory for an existing mount-backed binding.
 
 Under the resolved document directory,
 the syncer expects or creates folders/files such as:
@@ -393,14 +408,22 @@ sync_status.json
 cookies.txt
 ```
 
-The PostgreSQL settings let the syncer read MathE platform material links:
+The syncer reads MathE platform material links from the mirror database. Its
+location comes from MoMa through the catalog binding (see above), so only the
+credentials are required:
+
+```text
+DB_DS_USER
+DB_DS_PASSWORD
+```
+
+Optional overrides, each replacing one field of the MoMa location. Use them for
+local runs through a port-forward; deployments leave them unset:
 
 ```text
 DATAGEMS_POSTGRES_HOST
 DATAGEMS_POSTGRES_PORT
 DB_DS_NAME
-DB_DS_USER
-DB_DS_PASSWORD
 DATAGEMS_POSTGRES_SCHEMA
 ```
 

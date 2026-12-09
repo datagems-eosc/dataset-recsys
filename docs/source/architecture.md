@@ -172,8 +172,10 @@ never return a video, and the reverse.
 | `QDRANT_HOST`, `QDRANT_PORT`, `QDRANT_API_KEY` | Connection to Qdrant |
 | `DMM_BASE_URL` | DMM instance whose dataset catalog this environment reads. Required; there is no default |
 | `DATAGEMS_AUTH_URL`, `DATAGEMS_CLIENT_ID`, `DATAGEMS_USER`, `DATAGEMS_PASSWORD` | Service account used by the dataset pipeline to read the catalog |
-| `DATAGEMS_POSTGRES_HOST`, `DATAGEMS_POSTGRES_PORT`, `DB_DS_NAME`, `DB_DS_USER`, `DB_DS_PASSWORD`, `DATAGEMS_POSTGRES_SCHEMA` | MathE mirror database |
-| `MATHE_PATH` | Root folder of the MathE material files and the sync catalog |
+| `DB_DS_USER`, `DB_DS_PASSWORD` | MathE mirror database credentials. The host, port, database and schema are read from MoMa when a MathE sync runs |
+| `DATAGEMS_POSTGRES_HOST`, `DATAGEMS_POSTGRES_PORT`, `DB_DS_NAME`, `DATAGEMS_POSTGRES_SCHEMA` | Optional overrides of the MoMa-provided mirror location, one field each, for local runs. Leave unset in deployments |
+| `MATHE_STORAGE_MOUNT` | Absolute mount containing the MoMa document archive buckets. |
+| `MATHE_PATH` | Legacy root of the MathE material files and sync catalog |
 | `SCAYLE_BASE_URL`, `SCAYLE_USERNAME`, `SCAYLE_PASSWORD`, `SCAYLE_VERIFY_SSL` | SCAYLE model service: dataset summaries and MathE document OCR. The service calls no other LLM provider |
 | `MATHE_EMBEDDING_MODEL` | Embedding model for MathE text. Default `BAAI/bge-m3` |
 | `MATHE_CURRICULAR_KEYWORD_WEIGHT`, `MATHE_VIDEO_KEYWORD_WEIGHT` | Keyword weight `w` for documents and for videos. Default `0.6` each |

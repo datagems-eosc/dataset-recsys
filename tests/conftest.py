@@ -18,6 +18,18 @@ for _name, _value in {
 import pytest  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def isolated_mirror_location(monkeypatch):
+    """Start every test with no MathE mirror location: no overrides, nothing from MoMa."""
+    from dataset_recsys.storage import mathe_mirror_client
+
+    for name in ("DATAGEMS_POSTGRES_HOST", "DATAGEMS_POSTGRES_PORT", "DB_DS_NAME", "DATAGEMS_POSTGRES_SCHEMA"):
+        monkeypatch.delenv(name, raising=False)
+    mathe_mirror_client.set_active_mirror_location(None)
+    yield
+    mathe_mirror_client.set_active_mirror_location(None)
+
+
 @pytest.fixture
 def qdrant():
     """A QdrantStorageClient on Qdrant's in-memory mode (no server needed)."""

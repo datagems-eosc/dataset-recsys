@@ -1,8 +1,80 @@
 import os
+from dataclasses import asdict, dataclass
 from typing import Dict, Any, Optional
 import psycopg2
 from psycopg2 import sql
 from psycopg2.extras import RealDictCursor
+
+
+@dataclass(frozen=True)
+class MirrorLocation:
+    """Where the MathE mirror database lives: host, port, database and schema."""
+
+    host: str
+    port: str
+    dbname: str
+    schema: str
+
+    def as_dict(self) -> dict[str, str]:
+        return asdict(self)
+
+
+class MirrorLocationUnknown(RuntimeError):
+    """Neither MoMa (through the catalog binding) nor the environment gave a location."""
+
+
+# Location read from MoMa's dg:DatabaseConnection node of the registered MathE
+# relational dataset. The catalog binding sets it when it is read from Qdrant or
+# refreshed by a sync; it is never configured by hand.
+_active_location: Optional[MirrorLocation] = None
+
+# Optional per-field overrides, e.g. for local runs through a port-forward.
+# Deployments leave them unset so the location comes from MoMa.
+_ENV_OVERRIDES = {
+    "host": "DATAGEMS_POSTGRES_HOST",
+    "port": "DATAGEMS_POSTGRES_PORT",
+    "dbname": "DB_DS_NAME",
+    "schema": "DATAGEMS_POSTGRES_SCHEMA",
+}
+_FALLBACKS = {"port": "5432", "schema": "public"}
+
+
+def set_active_mirror_location(location: Optional[MirrorLocation]) -> None:
+    """Record the MoMa-provided location used when no override is set."""
+    global _active_location
+    _active_location = location
+
+
+def get_active_mirror_location() -> Optional[MirrorLocation]:
+    return _active_location
+
+
+def env_override_active() -> bool:
+    """True when the host is set by hand, so MoMa's location is not needed."""
+    return bool((os.getenv(_ENV_OVERRIDES["host"]) or "").strip())
+
+
+def _resolve_fields(**explicit: Optional[str]) -> dict[str, str]:
+    """Resolve each field: explicit value, then environment, then MoMa, then fallback."""
+    fields = {}
+    for field, env_name in _ENV_OVERRIDES.items():
+        value = explicit.get(field) or (os.getenv(env_name) or "").strip()
+        if not value and _active_location is not None:
+            value = getattr(_active_location, field)
+        fields[field] = value or _FALLBACKS.get(field, "")
+    return fields
+
+
+def mathe_mirror_location() -> Optional[MirrorLocation]:
+    """Return the effective location without opening a connection.
+
+    Each field comes from its environment override when set, otherwise from the
+    MoMa location. Returns None when the host or database name is unknown.
+    """
+    fields = _resolve_fields()
+    if not fields["host"] or not fields["dbname"]:
+        return None
+    return MirrorLocation(**fields)
 
 
 def _platform_material_ids(material_ids: list[Any]) -> list[int]:
@@ -13,16 +85,6 @@ def _platform_material_ids(material_ids: list[Any]) -> list[int]:
         if material_id.isdigit()
     ]
     return list(dict.fromkeys(normalized_ids))
-
-
-def mathe_mirror_location() -> tuple[str, str, str, str]:
-    """Return the host, port, database and schema without opening a connection."""
-    return (
-        os.getenv("DATAGEMS_POSTGRES_HOST", "localhost"),
-        os.getenv("DATAGEMS_POSTGRES_PORT", "5432"),
-        os.getenv("DB_DS_NAME", "postgres"),
-        os.getenv("DATAGEMS_POSTGRES_SCHEMA", "public"),
-    )
 
 
 class MatheMirrorClient:
@@ -40,15 +102,24 @@ class MatheMirrorClient:
         password: Optional[str] = None,
         schema: Optional[str] = None,
     ):
-        default_host, default_port, default_db, default_schema = mathe_mirror_location()
+        self.location = MirrorLocation(
+            **_resolve_fields(host=host, port=port, dbname=dbname, schema=schema)
+        )
+        if not self.location.host or not self.location.dbname:
+            raise MirrorLocationUnknown(
+                "The MathE mirror database location is unknown. Register the MathE "
+                "sources with /dataset-recsys/mathe/sync/rebuild (or run /sync to "
+                "refresh an existing binding) so it is read from MoMa, or set "
+                "DATAGEMS_POSTGRES_HOST and DB_DS_NAME for a local run."
+            )
         self.conn = psycopg2.connect(
-            host=host or default_host,
-            port=port or default_port,
-            dbname=dbname or default_db,
+            host=self.location.host,
+            port=self.location.port,
+            dbname=self.location.dbname,
             user=user or os.getenv("DB_DS_USER", "ds_writer"),
             password=password or os.getenv("DB_DS_PASSWORD", "postgres"),
         )
-        self.schema = schema or default_schema
+        self.schema = self.location.schema
         self.conn.autocommit = True
         
         with self.conn.cursor() as cur:

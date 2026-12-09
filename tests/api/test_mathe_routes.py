@@ -184,3 +184,44 @@ def test_cached_empty_result_does_not_open_mirror_or_run_live_ranker(monkeypatch
     ))
 
     assert response.recommendations == []
+
+
+def test_mirror_client_follows_the_location_in_the_binding(monkeypatch, mathe_test_sources):
+    from unittest.mock import MagicMock
+
+    import pytest
+
+    from dataset_recsys.errors import ServiceError
+    from dataset_recsys.storage import mathe_mirror_client
+    from dataset_recsys.workflows.mathe_catalog_binding import MatheCatalogBinding
+
+    first = mathe_mirror_client.MirrorLocation("172.16.59.5", "30432", "ds_mathe", "public")
+    moved = mathe_mirror_client.MirrorLocation("172.16.59.9", "30432", "ds_mathe", "public")
+    connected_hosts = []
+
+    def connect(**kwargs):
+        connected_hosts.append(kwargs["host"])
+        return MagicMock()
+
+    def read_binding(*_):
+        # As the real reader does, the stored MoMa location becomes active.
+        mathe_mirror_client.set_active_mirror_location(first)
+        return MatheCatalogBinding(mathe_test_sources, "test", first)
+
+    monkeypatch.setattr(mathe_mirror_client.psycopg2, "connect", connect)
+    monkeypatch.setattr(mathe, "get_qdrant_client", lambda: object())
+    monkeypatch.setattr(mathe, "mathe_client", None)
+
+    monkeypatch.setattr(mathe, "read_mathe_catalog_sources", lambda *_: None)
+    with pytest.raises(ServiceError) as unbound:
+        mathe.get_mathe_client()
+    assert unbound.value.status_code == 503
+
+    monkeypatch.setattr(mathe, "read_mathe_catalog_sources", read_binding)
+    client = mathe.get_mathe_client()
+    assert client.location == first
+    assert mathe.get_mathe_client() is client  # reused while the location holds
+
+    mathe_mirror_client.set_active_mirror_location(moved)  # e.g. a sync found a move in MoMa
+    assert mathe.get_mathe_client().location == moved
+    assert connected_hosts == ["172.16.59.5", "172.16.59.9"]

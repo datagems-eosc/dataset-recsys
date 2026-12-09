@@ -86,7 +86,7 @@ class QdrantStorageClient:
         config = self.client.get_collection(self.COLLECTION_MATHE).config
         return (config.metadata or {}).get(self.MATHE_SOURCE_BINDING)
 
-    def publish_mathe_source_binding(self, binding: dict[str, str]) -> None:
+    def publish_mathe_source_binding(self, binding: dict[str, Any]) -> None:
         """Persist the verified binding and confirm the server stored it."""
         if not self.client.update_collection(
             self.COLLECTION_MATHE, metadata={self.MATHE_SOURCE_BINDING: binding}

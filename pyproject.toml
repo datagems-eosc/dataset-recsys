@@ -1,6 +1,6 @@
 [project]
 name = "dataset-recsys"
-version = "0.1.0"
+version = "1.1.0"
 description = "Dataset recommender for the DataGEMS project"
 authors = [
     { name = "Stavroula Eleftherakis", email = "selefth@yahoo.com" },

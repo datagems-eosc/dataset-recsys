@@ -105,7 +105,7 @@ both behaviors. The API still checks authorization. It uses live scoring for unk
 an incompatible scoring configuration, or a missing or outdated snapshot.
 An empty stored ranking is a valid result.
 
-The CLI must use the same `MATHE_PATH`, Qdrant instance, model, and weights as
+The CLI must use the same resolved document directory, Qdrant instance, model, and weights as
 the API. Run one publisher at a time. The mirror is maintained outside this
 repository: arrange for its update process to run the CLI after metadata edits,
 or run it manually. Until then, changes to topics, keywords, and material
@@ -147,8 +147,8 @@ The binding also records where the mirror database lives. On every `/sync` and
 `/sync/rebuild` the service reads the relational dataset's graph from MoMa (with
 the caller's token) and takes the host, port and database from its
 `dg:DatabaseConnection` node (`contentUrl`, e.g.
-`postgresql://172.16.59.5:30432/ds_mathe`) and the schema from its table nodes
-(`ds_mathe.public.platform_materials`). The request is rejected with `422` if
+`postgresql://<host>:<port>/<database>`) and the schema from its table nodes
+(`<database>.<schema>.platform_materials`). The request is rejected with `422` if
 there is not exactly one well-formed connection, or if the material and question
 tables are missing. When the location in MoMa differs from the stored one, the
 binding is updated before the sync runs, so the database can move without a
@@ -191,9 +191,9 @@ when there is nothing to recommend; they do not return `404`.
 
 The syncer can prepare text from several material sources:
 
-- native PDFs under `<MATHE_PATH>/pdfs`
-- DOCX files under `<MATHE_PATH>/docxs`
-- PPTX files under `<MATHE_PATH>/pptxs`
+- native PDFs under `<document-directory>/pdfs`
+- DOCX files under `<document-directory>/docxs`
+- PPTX files under `<document-directory>/pptxs`
 - YouTube videos discovered from the MathE platform registry
 
 DOCX and PPTX materials are converted to temporary PDFs with LibreOffice before
@@ -223,7 +223,7 @@ without the domain, seen in MathE records, are accepted too: a raw ID
 followed by URL parameters (`odkaPgWPQGo&t`) and a bare watch path
 (`watch?v=KQ5tyLxCgb8`). It uses
 `yt-dlp` to download audio, `faster-whisper` to transcribe speech, and
-`<MATHE_PATH>/transcripts/<video_id>.txt` as a local transcript cache.
+`<document-directory>/transcripts/<video_id>.txt` as a local transcript cache.
 
 Several MathE materials can point to the same video. The video is transcribed
 and embedded once, and indexed under each of their material IDs.
@@ -235,7 +235,7 @@ reason:
 - `unrecognised_link`: the link names no YouTube video; correct it in MathE;
 - `video_unavailable`: YouTube reports the video removed, private or its
   account terminated. Only a transcript placed in
-  `<MATHE_PATH>/transcripts/<video_id>.txt` can recover it;
+  `<document-directory>/transcripts/<video_id>.txt` can recover it;
 - `transcription_failed`: any other download or transcription error;
 - `pending`: not processed yet.
 
@@ -268,7 +268,7 @@ Materials whose links name the same video share one catalog entry.
 The syncer writes its local processing catalog to:
 
 ```text
-<MATHE_PATH>/syncer.db
+<document-directory>/syncer.db
 ```
 
 This sqlite file is the syncer's checkpoint. It lets the next sync run know which
@@ -365,7 +365,7 @@ retired and no longer published.
 For videos, the syncer also writes transcript backups to:
 
 ```text
-<MATHE_PATH>/transcripts/<video_id>.txt
+<document-directory>/transcripts/<video_id>.txt
 ```
 
 These backups let the syncer restore completed transcript text without
@@ -376,11 +376,26 @@ downloading and transcribing the same video again.
 The syncer depends on the mounted material folder and on credentials for the
 external systems it reads from or writes to.
 
-```text
-MATHE_PATH
-```
+### Resolve the document directory from MoMa
 
-`MATHE_PATH` is the root folder for MathE material processing. Under this path,
+Set `MATHE_STORAGE_MOUNT` to the absolute storage mount that contains the
+bucket directories. During registration the service resolves the document
+dataset's S3 `archivedAt` as a bucket and key beneath that mount. The directory
+must already exist. Symlinks within this path are rejected. The mounted tree
+and its contents must be managed by trusted storage operators. The API and
+the precomputation CLI must see the same mount and mirror configuration.
+
+For an existing installation, keep `MATHE_PATH` during the transition. Add the
+mount setting, then run a sync with the existing binding. MoMa must resolve to the same
+document directory. Once the binding contains the archive, remove `MATHE_PATH`.
+Subsequent reads and incremental syncs resolve the published archive locally.
+Keep the legacy setting until the archive has been published. New installations
+can start with the mount alone.
+
+The mirror location follows the relational dataset in MoMa. A sync rejects a
+change to the document directory for an existing mount-backed binding.
+
+Under the resolved document directory,
 the syncer expects or creates folders/files such as:
 
 ```text
@@ -442,6 +457,6 @@ faster-whisper
 audio, and `faster-whisper` produces the transcript. The container installs
 `ffmpeg`; the Python dependencies are declared in `pyproject.toml`.
 
-If `<MATHE_PATH>/cookies.txt` exists, `yt-dlp` uses it when downloading YouTube
+If `<document-directory>/cookies.txt` exists, `yt-dlp` uses it when downloading YouTube
 audio. This is useful for videos that need consent/session cookies or are not
 downloadable anonymously.

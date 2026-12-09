@@ -270,3 +270,70 @@ def test_location_parsing_matches_the_moma_mathe_graph():
     # Two connection nodes that disagree are ambiguous.
     nodes.append({"labels": ["dg:DatabaseConnection"], "properties": {"contentUrl": "postgresql://other:1/ds_mathe"}})
     assert binding.database_location_from_graph(nodes) is None
+
+
+@pytest.mark.parametrize("archive", [
+    "s3://../outside", "s3://bucket/%2e%2e/key", "s3://bucket/%252e%252e",
+    "s3://bucket/%2fkey", "s3://bucket/a%5cb", "s3://user@bucket/key",
+    "s3://bucket/key?token", "file:///etc", "s3://bucket/key#frag", "s3://bucket/link",
+])
+def test_mount_rejects_unsafe_archive(tmp_path, archive):
+    mount = tmp_path / "mount"
+    (mount / "bucket").mkdir(parents=True)
+    (mount / "bucket/link").symlink_to(tmp_path)
+    with pytest.raises(ServiceError):
+        binding.mounted_document_directory(mount, archive)
+
+
+def test_mount_only_registration_via_rebuild_route(catalog, monkeypatch, mathe_test_sources):
+    import asyncio
+    from fastapi import BackgroundTasks
+    from dataset_recsys.api.routes import mathe
+
+    storage, root, graphs = catalog
+    root.mkdir(parents=True)
+    monkeypatch.setenv("MATHE_STORAGE_MOUNT", str(root.parent.parent))
+    monkeypatch.setattr(mathe, "MATHE_PATH", None)
+    monkeypatch.setattr(mathe, "syncer", None)
+    monkeypatch.setattr(mathe, "get_qdrant_client", lambda: storage)
+    monkeypatch.setattr(mathe, "read_mathe_catalog_sources", binding.read_mathe_catalog_sources)
+    monkeypatch.setattr(mathe.security, "has_privileged_read_role", lambda _: True)
+
+    def rebuild(syncer, *, qdrant_client, require_video_registry):
+        assert syncer.db_path == root / "syncer.db"
+        assert require_video_registry
+        storage.ensure_collection(storage.COLLECTION_MATHE, vector_size=3)
+        return {"status": "completed"}
+
+    monkeypatch.setattr(binding, "run_full_mathe_pipeline", rebuild)
+    tasks = BackgroundTasks()
+    response = asyncio.run(mathe.rebuild_catalog(tasks, {}, "test-token", mathe_test_sources))
+    assert response["status"] == "Accepted"
+    asyncio.run(tasks())
+    assert mathe._get_syncer().db_path == root / "syncer.db"
+
+
+def test_existing_binding_adds_archive_and_refuses_a_document_move(catalog, monkeypatch, mathe_test_sources):
+    storage, root, graphs = catalog
+    root.mkdir(parents=True)
+    storage.ensure_collection(storage.COLLECTION_MATHE, vector_size=3)
+    original = binding.prepare_mathe_sync(storage, root, mathe_test_sources, "test-token")
+    storage.publish_mathe_source_binding(original.to_stored())
+
+    monkeypatch.setenv("MATHE_STORAGE_MOUNT", str(root.parent.parent))
+    assert binding.read_mathe_catalog_sources(storage, root) == original
+    with pytest.raises(ServiceError) as missing_legacy:
+        binding.prepare_mathe_sync(storage, None, None, "test-token")
+    assert missing_legacy.value.status_code == 503
+    upgraded = binding.prepare_mathe_sync(storage, root, None, "test-token")
+    assert upgraded.source_key == original.source_key
+    monkeypatch.setattr(binding, "run_incremental_mathe_pipeline", lambda *a, **k: None)
+    binding.run_bound_mathe_sync(object(), storage, root, upgraded, full=False)
+    assert binding.read_mathe_catalog_sources(storage, None) == upgraded
+
+    (root.parent / "other").mkdir()
+    graphs[str(mathe_test_sources.document_dataset_id)][0]["properties"]["archivedAt"] = "s3://mount/other"
+    with pytest.raises(ServiceError) as conflict:
+        binding.prepare_mathe_sync(storage, None, None, "test-token")
+    assert conflict.value.status_code == 409
+    assert storage.get_mathe_source_binding() == upgraded.to_stored()

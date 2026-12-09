@@ -1,3 +1,4 @@
+from functools import lru_cache
 import os
 from pathlib import Path
 import time
@@ -28,6 +29,7 @@ from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 from dataset_recsys.utils.mathe_syncer import MathE_Syncer
 from dataset_recsys.workflows.mathe_catalog_binding import (
     MatheDatasetSources,
+    document_directory,
     prepare_mathe_sync,
     read_mathe_catalog_sources,
     run_bound_mathe_sync,
@@ -35,9 +37,24 @@ from dataset_recsys.workflows.mathe_catalog_binding import (
 from dataset_recsys.api.security import security
 from dataset_recsys.errors import ServiceError
 
-MATHE_PATH = Path(os.getenv("MATHE_PATH", "s3/default"))
+MATHE_PATH = Path(os.environ["MATHE_PATH"]) if os.getenv("MATHE_PATH") else None
 SYNC_HEARTBEAT_STALE_AFTER = timedelta(minutes=30)
-syncer = MathE_Syncer(base_dir=MATHE_PATH)
+syncer = MathE_Syncer(base_dir=MATHE_PATH) if MATHE_PATH and not os.getenv("MATHE_STORAGE_MOUNT") else None
+
+
+@lru_cache(maxsize=1)
+def _mounted_syncer(directory: Path) -> MathE_Syncer:
+    return MathE_Syncer(base_dir=directory)
+
+
+def _get_syncer(qdrant=None, binding=None) -> MathE_Syncer:
+    if syncer is not None:
+        return syncer
+    if binding is None:
+        binding = read_mathe_catalog_sources(qdrant or get_qdrant_client(), MATHE_PATH)
+    if binding is None:
+        raise ServiceError(503, "SERVICE_UNAVAILABLE", "The MathE catalog is not registered.")
+    return _mounted_syncer(document_directory(MATHE_PATH, binding.archive))
 
 logger = structlog.get_logger(__name__)
 accounting_logger = structlog.get_logger("accounting")
@@ -178,9 +195,16 @@ async def _get_content_recommendations(
 
         await require_mathe_browse_grant(claims, token, videos_only=content_type == "video")
 
+        ranking_syncer = None
+        if precomputed_rankings_enabled():
+            try:
+                ranking_syncer = _get_syncer()
+            except ServiceError:
+                log.warning("MathE ranking status is unavailable")
+
         def run_recommender() -> list[str]:
             qdrant = get_qdrant_client()
-            if precomputed_rankings_enabled():
+            if ranking_syncer is not None:
                 try:
                     ranking = get_precomputed_ranking(
                         qdrant,
@@ -188,7 +212,7 @@ async def _get_content_recommendations(
                         question,
                         content_type,
                         request.n,
-                        syncer.get_sync_status(),
+                        ranking_syncer.get_sync_status(),
                     )
                     if ranking is not None:
                         return ranking
@@ -318,7 +342,7 @@ async def sync_data(
         Timestamp=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     )    
     # Trigger the lifecycle as a background task
-    background_tasks.add_task(run_bound_mathe_sync, syncer, qdrant, MATHE_PATH, binding, full=False)
+    background_tasks.add_task(run_bound_mathe_sync, _get_syncer(qdrant, binding), qdrant, MATHE_PATH, binding, full=False)
     
     return {
         "message": "Incremental sync and recommendation update initiated.",
@@ -356,7 +380,7 @@ async def rebuild_catalog(
         Timestamp=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     )    
     # Trigger the lifecycle as a background task
-    background_tasks.add_task(run_bound_mathe_sync, syncer, qdrant, MATHE_PATH, binding, full=True)
+    background_tasks.add_task(run_bound_mathe_sync, _get_syncer(qdrant, binding), qdrant, MATHE_PATH, binding, full=True)
     
     return {
         "message": "Full catalog rebuild from scratch initiated.",
@@ -384,6 +408,7 @@ async def get_status(
         Timestamp=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     )
 
+    syncer = _get_syncer()
     df = syncer.get()
     total = len(df)
     completed = int(df[df["status"] == "completed"].shape[0]) if "status" in df else 0

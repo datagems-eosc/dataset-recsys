@@ -21,7 +21,7 @@ def main() -> None:
     from dataset_recsys.storage.mathe_mirror_client import MatheMirrorClient
     from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 
-    status_file = Path(os.getenv("MATHE_PATH", "s3/default")) / "sync_status.json"
+    from dataset_recsys.workflows.mathe_catalog_binding import document_directory, read_mathe_catalog_sources
 
     def read_sync_status() -> dict:
         try:
@@ -29,11 +29,14 @@ def main() -> None:
         except FileNotFoundError:
             return {"sync_status": "never_run", "last_sync_started_at": None}
 
-    with (
-        closing(MatheMirrorClient()) as mirror,
-        closing(QdrantStorageClient()) as qdrant,
-    ):
-        refresh_question_rankings(mirror, qdrant, read_sync_status)
+    with closing(QdrantStorageClient()) as qdrant:
+        legacy = Path(os.environ["MATHE_PATH"]) if os.getenv("MATHE_PATH") else None
+        binding = read_mathe_catalog_sources(qdrant, legacy)
+        if binding is None:
+            raise RuntimeError("The MathE catalog is not registered.")
+        status_file = document_directory(legacy, binding.archive) / "sync_status.json"
+        with closing(MatheMirrorClient()) as mirror:
+            refresh_question_rankings(mirror, qdrant, read_sync_status)
 
 
 if __name__ == "__main__":

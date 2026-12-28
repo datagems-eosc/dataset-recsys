@@ -8,6 +8,7 @@ from dataset_recsys.api.logging.exceptions import (
     FailedDependencyException,
 )
 from dataset_recsys.api.logging.logging_config import (
+    correlation_headers,
     get_correlation_id,
 )
 from fastapi import Depends, HTTPException, status
@@ -258,7 +259,7 @@ async def get_authorized_entity_ids(
 
     try:
         api_url = f"{settings.GATEWAY_API_URL}/api/principal/context-grants/query"
-        headers = {"Authorization": f"Bearer {token}"}
+        headers = {"Authorization": f"Bearer {token}", **correlation_headers()}
         payload = {"roles": [action]}
 
         log = log.bind(gateway_url=api_url, gateway_payload=payload)

@@ -68,6 +68,17 @@ def get_correlation_id() -> str | None:
     return correlation_id_var.get()
 
 
+def correlation_headers() -> dict[str, str]:
+    """Header that passes the current correlation ID on to another service.
+
+    Add it to every call to another platform service, so the services called
+    log the same ID as this one. Empty outside a request (for example in a
+    command-line batch job), where there is no ID to pass on.
+    """
+    correlation_id = get_correlation_id()
+    return {CORRELATION_HEADER: correlation_id} if correlation_id else {}
+
+
 async def correlation_id_middleware(request: Request, call_next):
     """
     FastAPI middleware to extract or generate a correlation ID

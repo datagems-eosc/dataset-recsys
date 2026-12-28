@@ -17,6 +17,8 @@ import requests
 import os
 from dotenv import load_dotenv
 
+from dataset_recsys.api.logging.logging_config import correlation_headers
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_DIR = REPO_ROOT / "data" / "gems_datasets_metadata" / "moma"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -110,7 +112,11 @@ def fetch_search(
     resp = requests.get(
         url,
         params=params if params else None,
-        headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
+        headers={
+            "Accept": "application/json",
+            "Authorization": f"Bearer {token}",
+            **correlation_headers(),
+        },
         timeout=timeout,
     )
     resp.raise_for_status()

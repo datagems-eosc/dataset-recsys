@@ -1,6 +1,7 @@
 import requests
 import structlog
 
+from dataset_recsys.api.logging.logging_config import correlation_headers
 from dataset_recsys.errors import UpstreamServiceError, dataset_not_found, response_body
 from dataset_recsys.ingestion.fetch_gems_datasets import (
     DatasetProfile,
@@ -33,7 +34,7 @@ class MomaDataset:
             resp = requests.get(
                 endpoint,
                 params=params,
-                headers={"Authorization": f"Bearer {self.user_token}"},
+                headers={"Authorization": f"Bearer {self.user_token}", **correlation_headers()},
                 timeout=10,
             )
         except requests.Timeout as e:

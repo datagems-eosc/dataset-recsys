@@ -1,11 +1,14 @@
 """Tests for the six-month SQLite request log."""
 
+import asyncio
 import importlib
 import sqlite3
 import time
 
 import pytest
+from fastapi import HTTPException
 
+from dataset_recsys.errors import ServiceError
 from dataset_recsys.utils import sqlite_log_writer
 
 
@@ -113,3 +116,55 @@ def test_failed_write_does_not_raise(tmp_path, monkeypatch, caplog):
         sqlite_log_writer.write_request_log_to_sqlite("user-1", "get_recommendations", "a", 1, 200, 1.0)
 
     assert "Failed to write log to SQLite" in caplog.text
+
+
+def _logged(log_db, raise_exc=None, **entry_changes):
+    sqlite_log_writer.init_sqlite_db()
+    with sqlite_log_writer.logged_request("an_action", "user-1", "entity-1", 3) as entry:
+        for name, value in entry_changes.items():
+            setattr(entry, name, value)
+        if raise_exc is not None:
+            raise raise_exc
+    return _rows(log_db)
+
+
+def test_logged_request_writes_one_row_with_status_200(log_db):
+    [row] = _logged(log_db)
+
+    assert row["action"] == "an_action"
+    assert row["user_id"] == "user-1"
+    assert row["entity_id"] == "entity-1"
+    assert row["requested_n"] == 3
+    assert row["status_code"] == 200
+    assert row["duration_ms"] >= 0
+
+
+def test_logged_request_keeps_changes_the_handler_makes(log_db):
+    [row] = _logged(log_db, status_code=201, entity_id="trimmed")
+
+    assert row["status_code"] == 201
+    assert row["entity_id"] == "trimmed"
+
+
+@pytest.mark.parametrize(
+    "exc, expected",
+    [
+        (HTTPException(status_code=422, detail="bad"), 422),
+        (ServiceError(424, "UPSTREAM", "MoMa failed"), 424),
+        (RuntimeError("boom"), 500),
+    ],
+)
+def test_logged_request_records_the_status_of_the_raised_error(log_db, exc, expected):
+    with pytest.raises(type(exc)):
+        _logged(log_db, raise_exc=exc)
+
+    [row] = _rows(log_db)
+    assert row["status_code"] == expected
+
+
+def test_cancelled_request_is_not_recorded_as_a_success(log_db):
+    with pytest.raises(asyncio.CancelledError):
+        _logged(log_db, raise_exc=asyncio.CancelledError())
+
+    [row] = _rows(log_db)
+    assert row["status_code"] == sqlite_log_writer.CLIENT_CLOSED_REQUEST

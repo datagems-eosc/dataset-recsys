@@ -11,6 +11,7 @@ from dataset_recsys.ingestion.moma_dataset import MomaDataset
 from dataset_recsys.storage.qdrant_client import QdrantStorageClient
 from dataset_recsys.workflows.incremental_update import process_incremental_update
 from dataset_recsys.errors import ServiceError, dataset_not_found
+from dataset_recsys.utils.sqlite_log_writer import logged_request
 from starlette.concurrency import run_in_threadpool
 
 logger = structlog.get_logger(__name__)
@@ -169,37 +170,38 @@ async def dataset_status(
     entity_id: str = Query(..., description="The dataset identifier to check."),
     claims: dict = Depends(security.require_role(["dg_admin", "dg_dataset-curator", "dg_system"])),
 ):
-    log = logger.bind(item_id=entity_id, UserId=claims.get("sub"))
-    entity_id = entity_id.strip()
-    if not entity_id:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Dataset ID is required.",
-        )
+    with logged_request("dataset_status", claims.get("sub"), entity_id.strip()):
+        log = logger.bind(item_id=entity_id, UserId=claims.get("sub"))
+        entity_id = entity_id.strip()
+        if not entity_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Dataset ID is required.",
+            )
 
-    try:
-        with _JOBS_LOCK:
-            job = _JOBS.get(entity_id)
-            job = {k: v for k, v in job.items() if not k.startswith("_")} if job else None
+        try:
+            with _JOBS_LOCK:
+                job = _JOBS.get(entity_id)
+                job = {k: v for k, v in job.items() if not k.startswith("_")} if job else None
 
-        indexed = bool(await run_in_threadpool(qdrant_client.exists, entity_id))
+            indexed = bool(await run_in_threadpool(qdrant_client.exists, entity_id))
 
-        if job:
-            # "indexed" can be true while the job is still running: the embedding is
-            # stored first and the recommendation updates follow.
-            return {"entity_id": entity_id, **job, "indexed": indexed}
+            if job:
+                # "indexed" can be true while the job is still running: the embedding is
+                # stored first and the recommendation updates follow.
+                return {"entity_id": entity_id, **job, "indexed": indexed}
 
-        return {
-            "entity_id": entity_id,
-            "state": "indexed" if indexed else "not_found",
-            "indexed": indexed,
-        }
+            return {
+                "entity_id": entity_id,
+                "state": "indexed" if indexed else "not_found",
+                "indexed": indexed,
+            }
 
-    except (HTTPException, ServiceError):
-        raise
-    except Exception as e:
-        log.error(f"Error checking status for {entity_id}: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Internal Server Error")
+        except (HTTPException, ServiceError):
+            raise
+        except Exception as e:
+            log.error(f"Error checking status for {entity_id}: {e}", exc_info=True)
+            raise HTTPException(status_code=500, detail="Internal Server Error")
 
 @router.post(
     "/dataset/add",
@@ -279,67 +281,68 @@ async def add_dataset(
     claims: dict = Depends(security.require_role(["dg_admin", "dg_dataset-curator", "dg_system"])),
     token: str = Depends(security.oauth2_scheme),
 ):
-    user_subject = claims.get("sub")
-    log = logger.bind(item_id=entity_id, UserId=user_subject)
+    with logged_request("add_dataset", claims.get("sub"), entity_id.strip()):
+        user_subject = claims.get("sub")
+        log = logger.bind(item_id=entity_id, UserId=user_subject)
 
-    accounting_logger.info(
-        "Dataset Addition Request Received",
-        UserId=user_subject,
-        Action="add_dataset",
-        Resource="dataset2dataset_recommender",
-        Domain="datagems",
-        DatasetId=entity_id,
-        Timestamp=datetime.now(timezone.utc).isoformat(),
-    )
-
-    entity_id = entity_id.strip()
-    if not entity_id:
-        log.warning("Missing entity_id.")
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Dataset ID is required.",
+        accounting_logger.info(
+            "Dataset Addition Request Received",
+            UserId=user_subject,
+            Action="add_dataset",
+            Resource="dataset2dataset_recommender",
+            Domain="datagems",
+            DatasetId=entity_id,
+            Timestamp=datetime.now(timezone.utc).isoformat(),
         )
 
-    claimed = False
-    try:
-        # Claim first so a repeat request while the add is running reports
-        # "in_progress" rather than "already in the system".
-        if not _claim_job(entity_id):
+        entity_id = entity_id.strip()
+        if not entity_id:
+            log.warning("Missing entity_id.")
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Dataset ID is required.",
+            )
+
+        claimed = False
+        try:
+            # Claim first so a repeat request while the add is running reports
+            # "in_progress" rather than "already in the system".
+            if not _claim_job(entity_id):
+                return {
+                    "status": "in_progress",
+                    "message": f"Dataset {entity_id} is already being added.",
+                }
+            claimed = True
+
+            if await run_in_threadpool(qdrant_client.exists, entity_id):
+                return {
+                    "status": "ignored",
+                    "message": f"Dataset {entity_id} is already in the system.",
+                }
+
+            # Fast MoMa fetch stays synchronous so 404/424 still reach the caller.
+            moma = await run_in_threadpool(MomaDataset, user_token=token)
+            await run_in_threadpool(moma.get_from_external, entity_id)
+            profile = await run_in_threadpool(moma.to_dataset_profile)
+
+            background_tasks.add_task(_run_add, profile, entity_id, user_subject)
+            claimed = False   # ownership of the in-flight marker passes to _run_add
             return {
-                "status": "in_progress",
-                "message": f"Dataset {entity_id} is already being added.",
-            }
-        claimed = True
-
-        if await run_in_threadpool(qdrant_client.exists, entity_id):
-            return {
-                "status": "ignored",
-                "message": f"Dataset {entity_id} is already in the system.",
+                "status": "accepted",
+                "message": f"Dataset {entity_id} is being added.",
             }
 
-        # Fast MoMa fetch stays synchronous so 404/424 still reach the caller.
-        moma = await run_in_threadpool(MomaDataset, user_token=token)
-        await run_in_threadpool(moma.get_from_external, entity_id)
-        profile = await run_in_threadpool(moma.to_dataset_profile)
-
-        background_tasks.add_task(_run_add, profile, entity_id, user_subject)
-        claimed = False   # ownership of the in-flight marker passes to _run_add
-        return {
-            "status": "accepted",
-            "message": f"Dataset {entity_id} is being added.",
-        }
-
-    except (HTTPException, ServiceError):
-        raise
-    except Exception as e:
-        log.error(f"Error adding dataset {entity_id}: {e}", exc_info=True)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="An unexpected error occurred while adding the dataset.",
-        )
-    finally:
-        if claimed:
-            _drop_job(entity_id)  # remove the in-flight marker if we never started the background task
+        except (HTTPException, ServiceError):
+            raise
+        except Exception as e:
+            log.error(f"Error adding dataset {entity_id}: {e}", exc_info=True)
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="An unexpected error occurred while adding the dataset.",
+            )
+        finally:
+            if claimed:
+                _drop_job(entity_id)  # remove the in-flight marker if we never started the background task
     
 @router.post(
     "/dataset/update_metadata",
@@ -397,75 +400,76 @@ async def update_dataset_metadata(
     ),
     token: str = Depends(security.oauth2_scheme),
 ):
-    user_subject = claims.get("sub")
-    log = logger.bind(item_id=entity_id, UserId=user_subject)
+    with logged_request("update_dataset_metadata", claims.get("sub"), entity_id.strip()):
+        user_subject = claims.get("sub")
+        log = logger.bind(item_id=entity_id, UserId=user_subject)
 
-    accounting_logger.info(
-        "Dataset Metadata Update Request Received",
-        UserId=user_subject,
-        Action="update_dataset_metadata",
-        Resource="dataset2dataset_recommender",
-        Domain="datagems",
-        DatasetId=entity_id,
-        Timestamp=datetime.now(timezone.utc).isoformat(),
-    )
-
-    entity_id = entity_id.strip()
-    if not entity_id:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Entity ID is required."
+        accounting_logger.info(
+            "Dataset Metadata Update Request Received",
+            UserId=user_subject,
+            Action="update_dataset_metadata",
+            Resource="dataset2dataset_recommender",
+            Domain="datagems",
+            DatasetId=entity_id,
+            Timestamp=datetime.now(timezone.utc).isoformat(),
         )
 
-    claimed = False
-    try:
-        # Shares the job registry with /dataset/add, so an add and an update
-        # of the same dataset never run at the same time.
-        if not _claim_job(entity_id):
+        entity_id = entity_id.strip()
+        if not entity_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Entity ID is required."
+            )
+
+        claimed = False
+        try:
+            # Shares the job registry with /dataset/add, so an add and an update
+            # of the same dataset never run at the same time.
+            if not _claim_job(entity_id):
+                return {
+                    "status": "in_progress",
+                    "message": f"Dataset {entity_id} is already being processed.",
+                }
+            claimed = True
+
+            # 1. Verify that the dataset is already registered.
+            existence = await run_in_threadpool(
+                qdrant_client.check_existence_batch,
+                DEFAULT_APPLICATION,
+                [entity_id],
+            )
+
+            if not existence.get(entity_id, False):
+                raise dataset_not_found(entity_id)
+
+            # 2. Retrieve the latest metadata from MoMa before removing the
+            # existing entry. Kept synchronous so 404/424 still reach the caller.
+            moma = await run_in_threadpool(MomaDataset, user_token=token)
+            await run_in_threadpool(moma.get_from_external, entity_id)
+            profile = await run_in_threadpool(moma.to_dataset_profile)
+
+            # 3-4. Remove and re-add in the background; progress via /dataset/status.
+            background_tasks.add_task(_run_update, profile, entity_id, user_subject)
+            claimed = False   # the background task now owns the job entry
             return {
-                "status": "in_progress",
-                "message": f"Dataset {entity_id} is already being processed.",
+                "status": "accepted",
+                "message": f"Dataset {entity_id} metadata is being updated.",
             }
-        claimed = True
 
-        # 1. Verify that the dataset is already registered.
-        existence = await run_in_threadpool(
-            qdrant_client.check_existence_batch,
-            DEFAULT_APPLICATION,
-            [entity_id],
-        )
-
-        if not existence.get(entity_id, False):
-            raise dataset_not_found(entity_id)
-
-        # 2. Retrieve the latest metadata from MoMa before removing the
-        # existing entry. Kept synchronous so 404/424 still reach the caller.
-        moma = await run_in_threadpool(MomaDataset, user_token=token)
-        await run_in_threadpool(moma.get_from_external, entity_id)
-        profile = await run_in_threadpool(moma.to_dataset_profile)
-
-        # 3-4. Remove and re-add in the background; progress via /dataset/status.
-        background_tasks.add_task(_run_update, profile, entity_id, user_subject)
-        claimed = False   # the background task now owns the job entry
-        return {
-            "status": "accepted",
-            "message": f"Dataset {entity_id} metadata is being updated.",
-        }
-
-    except (HTTPException, ServiceError):
-        raise
-    except Exception as e:
-        log.error(
-            f"Error updating metadata for dataset {entity_id}: {e}",
-            exc_info=True,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="An unexpected error occurred while updating dataset metadata."
-        )
-    finally:
-        if claimed:
-            _drop_job(entity_id)
+        except (HTTPException, ServiceError):
+            raise
+        except Exception as e:
+            log.error(
+                f"Error updating metadata for dataset {entity_id}: {e}",
+                exc_info=True,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="An unexpected error occurred while updating dataset metadata."
+            )
+        finally:
+            if claimed:
+                _drop_job(entity_id)
 
 @router.post(
     "/dataset/remove",
@@ -499,54 +503,55 @@ async def remove_dataset(
     entity_id: str = Query(..., description="The unique identifier of the dataset to be removed."),
     claims: dict = Depends(security.require_role(["dg_admin", "dg_dataset-curator", "dg_system"])),
 ):
-    user_subject = claims.get("sub")
-    log = logger.bind(item_id=entity_id, UserId=user_subject)
-
-    accounting_logger.info(
-        "Dataset Removal Request Received",
-        UserId=user_subject,
-        Action="remove_dataset",
-        Resource="dataset2dataset_recommender",
-        Domain="datagems",
-        DatasetId=entity_id,
-        Timestamp=datetime.now(timezone.utc).isoformat(),
-    )
-
-    entity_id = entity_id.strip()
-    if not entity_id:
-        raise HTTPException(status_code=422, detail="Entity ID is required.")
-
-    try:
-        from dataset_recsys.workflows.dataset_removal import dataset_removal
-
-        was_removed = await dataset_removal(
-            entity_id=entity_id, 
-            application=DEFAULT_APPLICATION,
-            qdrant_client=qdrant_client
-        )
-
-        if not was_removed:
-            log.warning("Removal failed: dataset does not exist.")
-            raise dataset_not_found(entity_id)
+    with logged_request("remove_dataset", claims.get("sub"), entity_id.strip()):
+        user_subject = claims.get("sub")
+        log = logger.bind(item_id=entity_id, UserId=user_subject)
 
         accounting_logger.info(
-            "Dataset Removal Processed",
+            "Dataset Removal Request Received",
             UserId=user_subject,
             Action="remove_dataset",
+            Resource="dataset2dataset_recommender",
+            Domain="datagems",
             DatasetId=entity_id,
             Timestamp=datetime.now(timezone.utc).isoformat(),
         )
 
-        return {
-            "status": "success",
-            "message": f"Dataset {entity_id} removed from the system.",
-        }
+        entity_id = entity_id.strip()
+        if not entity_id:
+            raise HTTPException(status_code=422, detail="Entity ID is required.")
 
-    except (HTTPException, ServiceError):
-        raise
-    except Exception as e:
-        log.error(f"Error during removal of {entity_id}: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail="An unexpected error occurred during removal.")
+        try:
+            from dataset_recsys.workflows.dataset_removal import dataset_removal
+
+            was_removed = await dataset_removal(
+                entity_id=entity_id, 
+                application=DEFAULT_APPLICATION,
+                qdrant_client=qdrant_client
+            )
+
+            if not was_removed:
+                log.warning("Removal failed: dataset does not exist.")
+                raise dataset_not_found(entity_id)
+
+            accounting_logger.info(
+                "Dataset Removal Processed",
+                UserId=user_subject,
+                Action="remove_dataset",
+                DatasetId=entity_id,
+                Timestamp=datetime.now(timezone.utc).isoformat(),
+            )
+
+            return {
+                "status": "success",
+                "message": f"Dataset {entity_id} removed from the system.",
+            }
+
+        except (HTTPException, ServiceError):
+            raise
+        except Exception as e:
+            log.error(f"Error during removal of {entity_id}: {e}", exc_info=True)
+            raise HTTPException(status_code=500, detail="An unexpected error occurred during removal.")
 
 @router.post(
     "/dataset/exist",
@@ -594,59 +599,60 @@ async def check_existence(
     claims: dict = Depends(security.require_role(["dg_user"])),
     token: str = Depends(security.oauth2_scheme)
 ):
-    start_time = time.time()
-    user_subject = claims.get("sub")
-    log = logger.bind(UserId=user_subject)
-    accounting_logger.info(
-        "Existence Check Request Received",
-        UserId=user_subject,
-        Action="check_existence",
-        Resource="dataset2dataset_recommender",
-        Domain="datagems",
-        DatasetCount=len(entity_ids),
-        Timestamp=datetime.now(timezone.utc).isoformat(),
-    )
-
-    if not entity_ids:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="List of entity_ids cannot be empty."
+    with logged_request("check_existence", claims.get("sub"), requested_n=len(entity_ids)):
+        start_time = time.time()
+        user_subject = claims.get("sub")
+        log = logger.bind(UserId=user_subject)
+        accounting_logger.info(
+            "Existence Check Request Received",
+            UserId=user_subject,
+            Action="check_existence",
+            Resource="dataset2dataset_recommender",
+            Domain="datagems",
+            DatasetCount=len(entity_ids),
+            Timestamp=datetime.now(timezone.utc).isoformat(),
         )
 
-    try:
-        authorized_entities = await security.get_authorized_entity_ids(claims, token)
+        if not entity_ids:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="List of entity_ids cannot be empty."
+            )
 
-        # None => privileged role, bypasses per-dataset checks
-        if authorized_entities is None:
-            log.info(f"User {user_subject} authorized via privileged role; skipping entity-grant check")
-            allowed_ids = entity_ids
-        else:
-            allowed_ids = [
-                e for e in entity_ids
-                if authorized_entities.get(e) == "dg_ds-browse"
-            ]
-            denied_count = len(entity_ids) - len(allowed_ids)
-            if denied_count > 0:
-                log.info(
-                    "Filter applied: unauthorized entity_ids will be reported as non-existent",
-                    unauthorized_count=denied_count,
-                    authorized_count=len(allowed_ids),
-                )
+        try:
+            authorized_entities = await security.get_authorized_entity_ids(claims, token)
 
-        # Only query Qdrant for IDs the user is allowed to see
-        existence_map = (
-            qdrant_client.check_existence_batch(DEFAULT_APPLICATION, allowed_ids)
-            if allowed_ids else {}
-        )
+            # None => privileged role, bypasses per-dataset checks
+            if authorized_entities is None:
+                log.info(f"User {user_subject} authorized via privileged role; skipping entity-grant check")
+                allowed_ids = entity_ids
+            else:
+                allowed_ids = [
+                    e for e in entity_ids
+                    if authorized_entities.get(e) == "dg_ds-browse"
+                ]
+                denied_count = len(entity_ids) - len(allowed_ids)
+                if denied_count > 0:
+                    log.info(
+                        "Filter applied: unauthorized entity_ids will be reported as non-existent",
+                        unauthorized_count=denied_count,
+                        authorized_count=len(allowed_ids),
+                    )
 
-        # Unauthorized IDs are reported as False so existence isn't leaked
-        result = {e: bool(existence_map.get(e, False)) for e in entity_ids}
+            # Only query Qdrant for IDs the user is allowed to see
+            existence_map = (
+                qdrant_client.check_existence_batch(DEFAULT_APPLICATION, allowed_ids)
+                if allowed_ids else {}
+            )
 
-        log.info(f"Existence check for {len(entity_ids)} ids done in {time.time() - start_time:.3f}s")
-        return result
+            # Unauthorized IDs are reported as False so existence isn't leaked
+            result = {e: bool(existence_map.get(e, False)) for e in entity_ids}
 
-    except (HTTPException, ServiceError):
-        raise
-    except Exception as e:
-        log.error("Unexpected error", error=str(e), exc_info=True)
-        raise HTTPException(status_code=500, detail="Internal Server Error")
+            log.info(f"Existence check for {len(entity_ids)} ids done in {time.time() - start_time:.3f}s")
+            return result
+
+        except (HTTPException, ServiceError):
+            raise
+        except Exception as e:
+            log.error("Unexpected error", error=str(e), exc_info=True)
+            raise HTTPException(status_code=500, detail="Internal Server Error")

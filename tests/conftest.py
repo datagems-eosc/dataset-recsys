@@ -30,6 +30,17 @@ def isolated_mirror_location(monkeypatch):
     mathe_mirror_client.set_active_mirror_location(None)
 
 
+@pytest.fixture(autouse=True)
+def request_log_db(tmp_path, monkeypatch):
+    """Send every test's request-log rows to a temporary SQLite file."""
+    from dataset_recsys.utils import sqlite_log_writer
+
+    db_path = tmp_path / "request_log.db"
+    monkeypatch.setattr(sqlite_log_writer, "DB_PATH", str(db_path))
+    sqlite_log_writer.init_sqlite_db()
+    return db_path
+
+
 @pytest.fixture
 def qdrant():
     """A QdrantStorageClient on Qdrant's in-memory mode (no server needed)."""

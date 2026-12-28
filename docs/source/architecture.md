@@ -69,7 +69,7 @@ flowchart TB
 | MathE pipeline | Turns material files and videos into text, embeds them, and builds the MathE index | LibreOffice, SCAYLE OCR, `faster-whisper`, `BAAI/bge-m3` |
 | MathE sync catalog | Checkpoint of every discovered material: status, extracted text, and the model that produced it | SQLite file under `MATHE_PATH` |
 | MathE mirror database | Read-only source of question and material metadata: topic, subtopic, keywords | PostgreSQL |
-| Request log | One record per dataset recommendation request, kept for six months | SQLite file at `REQUEST_LOG_DB_PATH` |
+| Request log | One record per request to the dataset recommendation, dataset management and MathE endpoints, kept for six months | SQLite file at `REQUEST_LOG_DB_PATH` |
 
 The service keeps no user profiles and does no behavioural tracking. A
 recommendation depends only on the content of the datasets or materials and on

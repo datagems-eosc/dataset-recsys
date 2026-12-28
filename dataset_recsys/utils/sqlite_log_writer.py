@@ -1,4 +1,9 @@
-"""Request log of the dataset recommendation endpoint, kept for six months.
+"""Request log of the API endpoints, kept for six months.
+
+The dataset recommendation, dataset management and MathE endpoints each write
+one row per request, with the caller, the action, the status code and the time
+taken. ``logged_request`` writes the row for a handler and takes the status
+code from the exception the handler raises.
 
 The log is a SQLite file. Its location comes from the REQUEST_LOG_DB_PATH
 environment variable and defaults to ``api_request_logs.db`` in the working
@@ -19,7 +24,10 @@ import time
 import uuid
 import logging
 import threading
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterator
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +76,57 @@ def write_request_log_to_sqlite(user_id: str | None, action: str, entity_id: str
             )
     except Exception as e:
         logger.error(f"Failed to write log to SQLite: {e}")
+
+@dataclass
+class RequestLogEntry:
+    """The row ``logged_request`` writes. A handler may change its fields."""
+
+    action: str
+    user_id: str | None
+    entity_id: str | None = None
+    requested_n: int | None = None
+    status_code: int = 200
+
+
+# Recorded when the request is cancelled, for example because the client
+# disconnected, so that it does not appear as a success.
+CLIENT_CLOSED_REQUEST = 499
+
+
+@contextmanager
+def logged_request(
+    action: str,
+    user_id: str | None,
+    entity_id: str | None = None,
+    requested_n: int | None = None,
+) -> Iterator[RequestLogEntry]:
+    """Writes one request-log row when the wrapped block ends.
+
+    The row records 200 unless the handler sets another status code on the
+    entry. An exception with a ``status_code`` (HTTPException, ServiceError)
+    records that code; any other exception records 500. The exception is
+    always re-raised.
+    """
+    entry = RequestLogEntry(action, user_id, entity_id, requested_n)
+    start = time.perf_counter()
+    try:
+        yield entry
+    except Exception as exc:
+        code = getattr(exc, "status_code", None)
+        entry.status_code = code if isinstance(code, int) else 500
+        raise
+    except BaseException:
+        entry.status_code = CLIENT_CLOSED_REQUEST
+        raise
+    finally:
+        write_request_log_to_sqlite(
+            user_id=entry.user_id,
+            action=entry.action,
+            entity_id=entry.entity_id,
+            requested_n=entry.requested_n,
+            status_code=entry.status_code,
+            duration_ms=(time.perf_counter() - start) * 1000,
+        )
 
 def purge_expired_sqlite_logs():
     """Deletes SQLite logs older than 6 months."""
